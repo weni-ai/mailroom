@@ -1,0 +1,11 @@
+---
+description: Referências da feature 009-sa-human-support-status (Product Spec, arquitetura e contratos)
+globs: specs/**,docs/refs/009-sa-human-support-status/**
+alwaysApply: false
+---
+
+- `docs/refs/009-sa-human-support-status/` é somente leitura. Nunca edite, reformate ou "corrija" esses arquivos.
+- A Engineering Spec do mailroom herda a Product Spec e o Architecture Document: cite FR, NFR, BD e AD pelo ID e não redefina problema, escopo, jornadas ou critérios de sucesso.
+- Formatos de payload só vêm de `docs/refs/009-sa-human-support-status/contracts/`. Não invente campos.
+- O mailroom consome `contracts/events/chats-room-callback.schema.json` e produz `contracts/events/courier-msg-metadata.schema.json`. Os outros contratos são contexto.
+- Se algo do código real contradisser a arquitetura, registre como pergunta aberta na spec; não ajuste a decisão por conta própria.

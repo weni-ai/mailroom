@@ -1,0 +1,216 @@
+openapi: 3.1.0
+info:
+  title: Weni WebChat Socket — POST /send (human support status delta)
+  version: 1.0.0
+  description: |
+    Delta over the existing `POST {base_url}/send` that courier's WWC handler
+    calls (weni-webchat-socket @ a1c4c57, pkg/websocket/handler.go
+    `SendHandler`, `IncomingPayload` in pkg/websocket/payload.go). Everything
+    not listed here keeps its current behavior.
+
+    New in this version:
+    - `message.author` on `type: message` (who wrote it; AD-005).
+    - `author` on `type: typing_start` when a Live Desk agent types; `from`
+      is then `human_agent` (AD-004). `typing_start` stays out of history.
+    - `type: human_support_event` with `human_support_event` (AD-002).
+    - `type: message_status` with `message_status` (AD-003).
+
+    Socket behavior (binding, AD-006/AD-007):
+    - Validates every new field against the shared schema at the handler
+      boundary (weni-webchat-socket II). Invalid new fields: the request is
+      rejected with 400 for `human_support_event` / `message_status`; on
+      `message` / `typing_start` the invalid `author` is dropped and the rest
+      is delivered as today.
+    - For channels where the feature is OFF (allowlist, AD-007) the socket
+      drops `author`, does not persist or forward `human_support_event` /
+      `message_status`, and answers 202 as if delivered, so upstream never
+      retries because of the gate.
+    - For channels where the feature is ON: persists `message.author` with
+      the message; persists one milestone per `event_id` (duplicates are
+      no-ops); applies `message_status` to the outgoing history documents of
+      that contact and channel whose `message.id` is listed, only moving the
+      status forward; then publishes the frame to the client
+      (messages/socket-frames.schema.json). An offline client is not an
+      error: the state is already persisted and reaches the widget through
+      history on reconnection (FR-035).
+
+    Backward compatible: all new fields and types are additive. Older socket
+    versions forward unknown types verbatim and drop unknown fields, so the
+    socket is deployed before courier sends them.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Weni-Proprietary
+servers:
+  - url: "{base_url}"
+    description: The WWC channel `base_url` configured in Flows.
+    variables:
+      base_url:
+        default: https://websocket.weni.ai
+tags:
+  - name: send
+    description: Delivery of outgoing messages and events to a connected webchat client
+paths:
+  /send:
+    post:
+      operationId: sendToWebchatClient
+      summary: Deliver an outgoing message or event to a webchat contact
+      tags: [send]
+      security: []
+      description: |
+        Called service-to-service by courier over the cluster network (no
+        authentication today, unchanged by this feature; tracked as an
+        existing risk). courier sends `Idempotency-Key` (msg UUID) and retries
+        with bounded attempts on 5xx/timeout; `human_support_event` and
+        `message_status` are idempotent on the socket side.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: courier msg UUID, as courier already sends for messages.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IncomingPayload"
+            examples:
+              humanAgentMessage:
+                summary: Live Desk agent reply with author
+                value:
+                  type: message
+                  to: 4f7a0c1e-0b9e-4d33-8a5b-9b6a2f1d8c11
+                  from: "1234"
+                  channel_uuid: 0b2d9e7e-1c39-4a4f-a5f1-3a3f6f2f9d10
+                  message:
+                    type: text
+                    timestamp: "1793727372"
+                    text: Oi! Sou a Julia, vou te ajudar com a troca.
+                    author:
+                      type: human_agent
+                      name: Julia
+                      id: ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f
+              aiAgentMessage:
+                summary: AI agent message (author optional; absent means ai_agent for outgoing messages)
+                value:
+                  type: message
+                  to: 4f7a0c1e-0b9e-4d33-8a5b-9b6a2f1d8c11
+                  from: "1234"
+                  channel_uuid: 0b2d9e7e-1c39-4a4f-a5f1-3a3f6f2f9d10
+                  message:
+                    type: text
+                    timestamp: "1793727240"
+                    text: Vou te encaminhar agora, tudo bem?
+              humanTyping:
+                summary: Live Desk agent typing
+                value:
+                  type: typing_start
+                  to: 4f7a0c1e-0b9e-4d33-8a5b-9b6a2f1d8c11
+                  from: human_agent
+                  channel_uuid: 0b2d9e7e-1c39-4a4f-a5f1-3a3f6f2f9d10
+                  author:
+                    type: human_agent
+                    name: Julia
+                    id: ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f
+              humanSupportStarted:
+                summary: Human support started (ticket opened)
+                value:
+                  type: human_support_event
+                  to: 4f7a0c1e-0b9e-4d33-8a5b-9b6a2f1d8c11
+                  from: system
+                  channel_uuid: 0b2d9e7e-1c39-4a4f-a5f1-3a3f6f2f9d10
+                  human_support_event:
+                    event_id: 6f1d2c3b-4a59-5e6f-8a7b-9c0d1e2f3a4b
+                    event: started
+                    occurred_at: "2026-11-03T17:34:05.120Z"
+              messagesRead:
+                summary: Shopper messages read by the agent
+                value:
+                  type: message_status
+                  to: 4f7a0c1e-0b9e-4d33-8a5b-9b6a2f1d8c11
+                  from: system
+                  channel_uuid: 0b2d9e7e-1c39-4a4f-a5f1-3a3f6f2f9d10
+                  message_status:
+                    ids: [msg_1793195220123_k3j9x2, msg_1793195231456_p0q8w1]
+                    status: read
+      responses:
+        "202":
+          description: Saved to history when applicable and published to the client (or dropped by the feature gate).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  client:
+                    type: ["object", "null"]
+              examples:
+                published:
+                  value:
+                    message: message published
+                    client: null
+        "400":
+          description: Body failed decoding or validation.
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                badRequest:
+                  value: "unable to send: bad request"
+        "500":
+          description: History write or routing failure; courier may retry (bounded).
+          content:
+            text/plain:
+              schema:
+                type: string
+              examples:
+                internal:
+                  value: "unable to send: internal error"
+components:
+  schemas:
+    Author:
+      $ref: "./human-support-shared.schema.json#/$defs/author"
+    HumanSupportEvent:
+      $ref: "./human-support-shared.schema.json#/$defs/humanSupportEvent"
+    MessageStatusUpdate:
+      $ref: "./human-support-shared.schema.json#/$defs/messageStatusUpdate"
+    IncomingPayload:
+      type: object
+      description: Delta over `IncomingPayload`. Only fields new or with new meaning are listed; existing fields are open.
+      required: [type, to, from]
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          description: Existing values keep working; `human_support_event` and `message_status` are new.
+          examples: [message, typing_start, human_support_event, message_status]
+        to:
+          type: string
+        from:
+          type: string
+          description: "`human_agent` for Live Desk typing; `ai-assistant` (existing) for the AI agent; `system` for the new event types."
+        channel_uuid:
+          type: string
+          format: uuid
+        author:
+          $ref: "#/components/schemas/Author"
+          description: Only on `typing_start` from a Live Desk agent.
+        message:
+          type: object
+          additionalProperties: true
+          properties:
+            timestamp:
+              type: string
+              description: Existing Unix seconds string; now also the source of the message time shown in the widget (FR-010).
+            author:
+              $ref: "#/components/schemas/Author"
+        human_support_event:
+          $ref: "#/components/schemas/HumanSupportEvent"
+          description: Required when `type` is `human_support_event`; the socket answers 400 when it is missing or invalid.
+        message_status:
+          $ref: "#/components/schemas/MessageStatusUpdate"
+          description: Required when `type` is `message_status`; the socket answers 400 when it is missing or invalid.
