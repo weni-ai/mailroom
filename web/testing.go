@@ -213,3 +213,41 @@ func MakeMultipartRequest(method, url string, parts []MultiPartPart, headers map
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	return req, nil
 }
+
+// StartTestServer starts a web server for a test on the configured address and returns the function that stops it.
+// It returns once the server answers its health check.
+func StartTestServer(t testing.TB, ctx context.Context, rt *runtime.Runtime) func() {
+	wg := &sync.WaitGroup{}
+	server := NewServer(ctx, rt, wg)
+	server.Start()
+
+	healthURL := fmt.Sprintf("http://%s:%d/mr/health", rt.Config.Address, rt.Config.Port)
+	for i := 0; i < 100; i++ {
+		resp, err := http.Get(healthURL)
+		if err == nil {
+			resp.Body.Close()
+			return server.Stop
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	server.Stop()
+	t.Fatal("test server did not start")
+	return nil
+}
+
+// PostJSON posts the body to the path of a server started with StartTestServer, returning the status and the response
+func PostJSON(t testing.TB, rt *runtime.Runtime, path string, body []byte) (int, []byte) {
+	url := fmt.Sprintf("http://%s:%d%s", rt.Config.Address, rt.Config.Port, path)
+
+	req, err := httpx.NewRequest(http.MethodPost, url, bytes.NewReader(body), nil)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, respBody
+}
