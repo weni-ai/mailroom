@@ -2,7 +2,7 @@
 
 **Feature**: `005-sa-human-support-status` | **Spec**: [spec.md](./spec.md) | **Plano**: [plan.md](./plan.md)
 
-Este documento fecha tudo o que a spec deixou para o plano (OQ-5, OQ-6, OQ-7, nome do segredo, algoritmo do `event_id`, TTL e limites de MFR-031) e confirma no `HEAD` os pontos de entrada lidos no commit `584ec7a2`. Nenhuma decisão `binding` (AD-001 a AD-007, AD-009) é alterada. Onde o código real diverge do que a spec supôs, está em **Achados** e não vira mudança de decisão (regra de `docs/refs`).
+Este documento fecha tudo o que a spec deixou para o plano (OQ-5, OQ-6, OQ-7, nome do segredo, algoritmo do `event_id`, TTL e limites de MFR-031) e confirma no `HEAD` os pontos de entrada lidos no commit `584ec7a2`. Nenhuma decisão `binding` (AD-001 a AD-007, AD-009) é alterada. Onde o código real diverge do que a spec supôs, está em **Achados** e não vira mudança de decisão (Architecture Document em https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status ).
 
 Verificação do `HEAD`: `git log 584ec7a2..HEAD` nos arquivos de entrada mostra só `1496261e` (canal para o Nexus, em `core/tasks/handler/worker.go`), que não toca nenhum ponto de entrada abaixo.
 
@@ -127,9 +127,9 @@ Nenhum contradiz uma decisão `binding`. Cada um tem o tratamento adotado no pla
 ### D-11 Contrato: `santhosh-tekuri/jsonschema/v6` (só em teste)
 - **Decisão**: `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3`, somente em teste. Spike: os três schemas compilam em Draft 2020-12; o `$ref` relativo resolve quando os arquivos são registrados por `$id`; exemplos e negativos se comportam como esperado; `AssertFormat()` ligado (F-10).
 - **Custo**: `go get` sobe `golang.org/x/text` para v0.14.0 e `golang.org/x/sys` para v0.5.0; rodar a suíte inteira após `go mod tidy`.
-- **Alternativas**: `xeipuuv/gojsonschema` (só até Draft 7 — rejeitada); `ajv` via Node (`docs/refs/.../validate.sh`; fica como verificação manual).
-- **Fixtures**: os schemas em `docs/refs/009-sa-human-support-status/contracts/` são lidos em tempo de teste (somente leitura); os `examples` são extraídos deles; **nada é copiado** para `specs/`. O teste afirma o `$id` `1.0.0` e falha se mudar (Princípio XIV).
-- **Pré-requisito**: `docs/refs/` precisa estar versionado para o CI achar os schemas.
+- **Alternativas**: `xeipuuv/gojsonschema` (só até Draft 7 — rejeitada); `ajv` via Node no repositório de specs do produto ([validate.sh](https://github.com/weni-ai/vtex-cx-experience-specs/blob/main/specs/009-sa-human-support-status/validate.sh); verificação manual).
+- **Fixtures**: a fonte é https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts . Os três schemas que o mailroom compila (`human-support-shared.schema.json`, `events/courier-msg-metadata.schema.json`, `events/chats-room-callback.schema.json`) estão pinados em `contracts/` e são lidos em tempo de teste; os `examples` saem deles. O teste afirma o `$id` `1.0.0` e falha se mudar (Princípio XIV).
+- **Pré-requisito**: esses três arquivos precisam estar versionados em `specs/005-sa-human-support-status/contracts/` para o CI achar os schemas.
 
 ### D-12 Métricas (Princípio IV)
 `mr_human_support_action_total{action,outcome}` (`queued`, `pending`, `failed`, `skipped`, `degraded_author`); `mr_human_support_enqueue_elapsed{action}` (resumo, mede MSC-002); `mr_human_support_pending_size` (gauge). Sem ID de contato nem URN nos rótulos.

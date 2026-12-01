@@ -1,8 +1,10 @@
 // Package humansupport produces the signals that make human support visible in the Shopping Assistant
 // (WWC channel): typing, read, delivered, started, ended and the author of agent replies.
 //
-// The wire shapes are defined by the read-only contracts in docs/refs/009-sa-human-support-status/contracts/
-// (version 1.0.0). The structs here only implement them; nothing is redefined.
+// The wire shapes are defined by the contracts at
+// https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status
+// (version 1.0.0). Tests load the pinned copies under specs/005-sa-human-support-status/contracts/.
+// The structs here only implement them; nothing is redefined.
 package humansupport
 
 // Constants of the contract. A test compares them with the values read from the schemas.

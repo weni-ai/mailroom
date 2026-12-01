@@ -2,16 +2,16 @@
 
 **Feature**: `005-sa-human-support-status` | **Plano**: [../plan.md](../plan.md) | **Testes de contrato**: [contract-tests.md](./contract-tests.md)
 
-> Este diretório **não copia nem reescreve** os contratos. A fonte é `docs/refs/009-sa-human-support-status/contracts/` (somente leitura, versão `1.0.0` no `$id`). Aqui ficam só os ponteiros, as structs Go que o mailroom implementa e o plano de teste que prende uma coisa à outra. Se um contrato precisar mudar, a mudança é feita no repositório de specs do produto e `docs/refs/` é repinado (Princípio XIV), nunca editado aqui.
+> A fonte dos contratos é https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status (versão `1.0.0` no `$id`). Este diretório guarda o mapa para as structs Go, o plano de teste e a cópia dos três schemas que o `go test` lê (`human-support-shared.schema.json`, `events/courier-msg-metadata.schema.json`, `events/chats-room-callback.schema.json`). Product Spec, Architecture Document e os demais contratos (OpenAPI, socket, mensagens) ficam só naquele repositório. Se um contrato mudar, a mudança é feita lá e a cópia daqui é atualizada a partir de lá (Princípio XIV), nunca editada à mão.
 
 ## 1. Contratos que o mailroom toca
 
 | Contrato (fonte) | Direção | Papel do mailroom |
 |------------------|---------|-------------------|
-| `docs/refs/009-sa-human-support-status/contracts/events/courier-msg-metadata.schema.json` | mailroom → fila Redis do courier | **Produtor.** Valida: `metadata` de `typing_indicator`, `human_support_event`, `message_status` e `author` da resposta. |
-| `docs/refs/009-sa-human-support-status/contracts/events/chats-room-callback.schema.json` | chats-engine → mailroom (`event_callback`) | **Consumidor.** Valida: `typing.start`, `msg.read`, `msg.create` (com `user`) e `room.update`. |
-| `docs/refs/009-sa-human-support-status/contracts/human-support-shared.schema.json` | referenciado pelos dois acima | `$defs`: `author`, `humanAgentId`, `clientMessageId`, `orderKey`, `messageStatusUpdate`, `humanSupportEvent`. Só `$ref`. |
-| `.../contracts/openapi.courier.yaml`, `openapi.weni-webchat-socket.yaml`, `messages/*.json` | courier / socket | **Fora do escopo do mailroom.** Lidos só para entender o destino. |
+| [`courier-msg-metadata.schema.json`](https://github.com/weni-ai/vtex-cx-experience-specs/blob/main/specs/009-sa-human-support-status/contracts/events/courier-msg-metadata.schema.json) (cópia: `events/courier-msg-metadata.schema.json`) | mailroom → fila Redis do courier | **Produtor.** Valida: `metadata` de `typing_indicator`, `human_support_event`, `message_status` e `author` da resposta. |
+| [`chats-room-callback.schema.json`](https://github.com/weni-ai/vtex-cx-experience-specs/blob/main/specs/009-sa-human-support-status/contracts/events/chats-room-callback.schema.json) (cópia: `events/chats-room-callback.schema.json`) | chats-engine → mailroom (`event_callback`) | **Consumidor.** Valida: `typing.start`, `msg.read`, `msg.create` (com `user`) e `room.update`. |
+| [`human-support-shared.schema.json`](https://github.com/weni-ai/vtex-cx-experience-specs/blob/main/specs/009-sa-human-support-status/contracts/human-support-shared.schema.json) (cópia: `human-support-shared.schema.json`) | referenciado pelos dois acima | `$defs`: `author`, `humanAgentId`, `clientMessageId`, `orderKey`, `messageStatusUpdate`, `humanSupportEvent`. Só `$ref`. |
+| [OpenAPI e mensagens](https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts) | courier / socket | **Fora do escopo do mailroom.** Ficam no repositório de specs do produto. |
 
 Pontos que o schema **não** cobre (F-09): chaves extras na raiz do `metadata` passam no schema (`additionalProperties: true`); isso é verificado por teste Go.
 

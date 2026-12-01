@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs) — a spec descreve o que o mailroom recebe e emite, no nível dos contratos de `docs/refs/009-sa-human-support-status/contracts/`; nomes de contrato, fila, `msgs_msg` e `MAILROOM_*` vêm da arquitetura e da constituição. Nenhuma estrutura de código, função ou algoritmo é imposta (o algoritmo do `event_id` e o nome da variável do segredo ficam para o plano).
+- [x] No implementation details (languages, frameworks, APIs) — a spec descreve o que o mailroom recebe e emite, no nível dos contratos em https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts ; nomes de contrato, fila, `msgs_msg` e `MAILROOM_*` vêm da arquitetura e da constituição. Nenhuma estrutura de código, função ou algoritmo é imposta (o algoritmo do `event_id` e o nome da variável do segredo ficam para o plano).
 - [x] Focused on user value and business needs — cada história cita o FR/NFR de produto que ela sustenta
 - [x] Written for non-technical stakeholders — adaptado ao público de uma Engineering Spec: o "porquê" de cada história está em termos de produto; o detalhe técnico fica nos MFR
 - [x] All mandatory sections completed — inclusive `Inheritance from Product Spec` no formato da constituição (Princípio XIII)

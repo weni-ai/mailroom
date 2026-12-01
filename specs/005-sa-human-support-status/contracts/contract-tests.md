@@ -2,7 +2,7 @@
 
 **Feature**: `005-sa-human-support-status` | **Contratos**: [README.md](./README.md) | **Pesquisa**: [../research.md](../research.md) (D-11)
 
-Local dos testes: `core/humansupport/contract_test.go` (e `privacy_test.go`). Validador: `github.com/santhosh-tekuri/jsonschema/v6` (só em teste), com `AssertFormat()` ligado e os três schemas registrados por `$id`. Os arquivos são lidos de `docs/refs/009-sa-human-support-status/contracts/` em tempo de teste; **nenhum schema nem exemplo é copiado** para este repositório de specs.
+Local dos testes: `core/humansupport/contract_test.go` (e `privacy_test.go`). Validador: `github.com/santhosh-tekuri/jsonschema/v6` (só em teste), com `AssertFormat()` ligado e os três schemas registrados por `$id`. A fonte é https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts . Os testes leem a cópia em `specs/005-sa-human-support-status/contracts/` (`human-support-shared.schema.json`, `events/courier-msg-metadata.schema.json`, `events/chats-room-callback.schema.json`).
 
 ## 1. Fixtures
 

@@ -6,7 +6,7 @@
 
 **Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
 
-**Referências somente leitura (não copiar, não editar)**: `docs/refs/009-sa-human-support-status/` (`architecture.md`, `contracts/`). Decisões AD-001 a AD-007 e AD-009 são `binding`.
+**Referências somente leitura (não editar)**: https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status (`architecture.md`, `contracts/`). Os três schemas que os testes compilam estão pinados em [contracts/](./contracts/). Decisões AD-001 a AD-007 e AD-009 são `binding`.
 
 ## Summary
 
@@ -18,7 +18,7 @@ Abordagem técnica (detalhe em [research.md](./research.md)):
 - As ações são montadas por `models.NewCourierActionMsg` e enfileiradas direto com `msgio.QueueCourierMessages`, **sem** `msgs_msg`, **sem** topup, **sem** `SendMessages` (que engole o erro) e com a mesma prioridade das respostas de ticket.
 - `author` entra na resposta por `extraMetadata`, sem mudar `tickets.SendReply`.
 - `started` sai depois do commit (gancho do Flows e API); `ended` sai de `room.update` e de `POST /mr/ticket/close`; `delivered` sai de `handleMsgEvent` depois de `ForwardIncoming`, cujo retorno passa a ser lido.
-- Contratos: **ponteiros** para `docs/refs/.../contracts/`; Go structs e testes de contrato que validam o JSON enfileirado contra `courier-msg-metadata.schema.json` e o callback contra `chats-room-callback.schema.json`, com os `examples` dos próprios schemas como fixtures e casos negativos.
+- Contratos: fonte em https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts ; Go structs e testes de contrato que validam o JSON enfileirado contra `courier-msg-metadata.schema.json` e o callback contra `chats-room-callback.schema.json`, com os `examples` dos schemas pinados em [contracts/](./contracts/) como fixtures e casos negativos.
 - Sem migração (o estado novo vai em `tickets_ticket.config` JSONB e em Redis) e **sem** flag ou lista de canais no mailroom (AD-007).
 
 ## Technical Context
@@ -52,7 +52,7 @@ Abordagem técnica (detalhe em [research.md](./research.md)):
 | **III. Never Trust the Client** | Todo campo de entrada validado por tipo, formato e limite; nada da entrada escolhe org, canal, contato ou URN | **Exceção aceita (Complexity Tracking).** Callback: corpo ≤ 1 MiB, `type` conhecido, `room` UUID, `user` objeto, `external_ids` lista de 1 a 200 com cada id em `^[A-Za-z0-9_-]{1,64}$`, `first_name` ≤ 80 runas, e-mail validado (D-10). Escopo e destino saem do **ticket** da URL, nunca do corpo (D-05). Limitação conhecida: a URL do callback não tem token (existente), registrada como R-05. |
 | IV. Observability | Métricas Prometheus; logs sem dado pessoal | Pass. Três métricas novas (D-12), rótulos sem ID de contato. Logs só com UUIDs de ticket/contato/canal/projeto e `event_id`. |
 | V. Diagnosable Errors | Erro fatal chega ao Sentry com contexto de ID | Pass. Esgotamento do marco pendente e registro ilegível vão para a fila de falhas **e** log de erro com IDs. |
-| **VI. Versioned Contracts** | Mudanças aditivas e versionadas; contrato citado, não duplicado | **Pass.** `courier-msg-metadata` e `chats-room-callback` em `1.0.0`; `author` e as ações novas são campos novos no `metadata` (courier ignora o que não conhece). Nada copiado: [contracts/README.md](./contracts/README.md) aponta para `docs/refs/`; testes afirmam o `$id` `1.0.0`. Config `human-support-urn` e o registro Redis têm versão (`v: 1`). Chaves `MAILROOM_*` novas são aditivas com padrão seguro. `WENI-CHANGELOG.md`: MINOR 1.107.0 (XVI). |
+| **VI. Versioned Contracts** | Mudanças aditivas e versionadas; contrato citado, não duplicado | **Pass.** `courier-msg-metadata` e `chats-room-callback` em `1.0.0`; `author` e as ações novas são campos novos no `metadata` (courier ignora o que não conhece). A fonte é https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts ; [contracts/README.md](./contracts/README.md) aponta para ela. Os testes leem a cópia dos três schemas em `contracts/` e afirmam o `$id` `1.0.0`. Config `human-support-urn` e o registro Redis têm versão (`v: 1`). Chaves `MAILROOM_*` novas são aditivas com padrão seguro. `WENI-CHANGELOG.md`: MINOR 1.107.0 (XVI). |
 | **VII. Fail Gracefully and Predictably** | Falha de dependência tem teto de tempo e destino; `panic` não escapa; o fluxo principal segue | **Pass.** Emissão sob `context.WithTimeout` (1 s) com `GetContext`/`DoWithTimeout` e goroutine+`select` (D-09); `recover` do `assert` de `QueueCourierMessages`; nenhuma chamada síncrona nova a outro serviço (MFR-028). Falha de `typing`/`delivered` → log e métrica, resposta `200`; `started`/`ended` → marco pendente (D-08); `msg.read` → `500` para o chats-engine reentregar (MFR-033). Abrir, fechar, encaminhar e responder não mudam de resultado. |
 | **VIII. Bounded Retry Over REST** | Retentativa limitada, só para erro transitório, idempotente, com destino final | **Pass.** O marco pendente tem no máximo 8 tentativas com backoff exponencial 30 s → 900 s (D-08). Só falha de Redis/timeout é repetida; registro ilegível ou de versão desconhecida vai direto à fila de falhas. Idempotência por `event_id` UUIDv5 (D-07), e o socket colapsa a repetição. Esgotado → `human_support:failed` (sem TTL) + log de erro; nunca descartado. `typing` e `delivered` não têm retentativa (o próximo sinal substitui). Não há chamada REST nova. |
 | IX. Scalability and Peak Load | Pico declarado; sem estado em processo; um escritor por job | Pass. ≈ 700/min (F-14). Estado só em Redis. O job usa trava Redis (`cron.Start`, `allInstances=false`). |
@@ -80,8 +80,10 @@ specs/005-sa-human-support-status/
 ├── data-model.md        # Fase 1: config do ticket, registros Redis, entidades, regras
 ├── quickstart.md        # Fase 1: como validar (comandos e cenários, sem código)
 ├── contracts/
-│   ├── README.md        # Ponteiros para docs/refs + structs Go + mapa schema→struct
-│   └── contract-tests.md# Plano dos testes de contrato (fixtures, negativos, privacidade)
+│   ├── README.md        # Fonte no repositório de specs do produto + structs Go + mapa schema→struct
+│   ├── contract-tests.md# Plano dos testes de contrato (fixtures, negativos, privacidade)
+│   ├── human-support-shared.schema.json
+│   └── events/          # courier-msg-metadata e chats-room-callback (cópia lida pelo go test)
 ├── checklists/
 │   └── requirements.md
 └── tasks.md             # Fase 2 (/speckit-tasks) - NÃO criado por este comando
@@ -118,7 +120,7 @@ WENI-CHANGELOG.md                        # 1.107.0
 go.mod / go.sum                          # + jsonschema/v6 (teste)
 ```
 
-**Structure Decision**: pacote novo `core/humansupport` (D-01) concentra toda a regra; os arquivos existentes só ganham chamadas pontuais. Sem diretório novo de topo; `docs/refs/` permanece somente leitura.
+**Structure Decision**: pacote novo `core/humansupport` (D-01) concentra toda a regra; os arquivos existentes só ganham chamadas pontuais. Sem diretório novo de topo. A Product Spec e a arquitetura ficam em https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status ; só os três schemas que o teste compila ficam em `contracts/`.
 
 ## Riscos do plano
 

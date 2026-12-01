@@ -19,8 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The contracts are read from docs/refs (read-only, version 1.0.0). Nothing of them is copied.
-const contractsDir = "../../docs/refs/009-sa-human-support-status/contracts"
+// Pinned copies of the 1.0.0 contracts. Source:
+// https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts
+const contractsDir = "../../specs/005-sa-human-support-status/contracts"
 
 type contractSchemas struct {
 	shared   *jsonschema.Schema

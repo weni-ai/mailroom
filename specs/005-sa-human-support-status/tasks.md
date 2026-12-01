@@ -19,7 +19,7 @@
 - Módulo Go: `github.com/nyaruka/mailroom`. Testes de fluxo usam `testsuite` com `mailroom_test`, Redis e RabbitMQ (como no CI).
 - Nenhum segredo real em fixture: o segredo do HMAC de teste é definido por teste.
 - Nenhuma chamada real ao chats-engine, ao courier ou ao socket nos testes (mocks/dublês).
-- Nenhum arquivo de `docs/refs/009-sa-human-support-status/` é editado (somente leitura).
+- Os schemas pinados em `contracts/` não são editados à mão. A fonte é https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status .
 
 ---
 
@@ -28,7 +28,7 @@
 **Objetivo**: preparar dependência de teste e pré-requisitos de leitura dos contratos.
 
 - [X] T001 Adicionar a dependência só de teste `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3` com `go get -t` e rodar `go mod tidy` (sobe `golang.org/x/text` e `golang.org/x/sys` indiretos) em `go.mod` e `go.sum`
-- [X] T002 [P] Verificar que `docs/refs/009-sa-human-support-status/contracts/` (com `events/courier-msg-metadata.schema.json`, `events/chats-room-callback.schema.json` e `human-support-shared.schema.json`) está versionado no repositório e é lido por caminho relativo na raiz do repo; registrar o resultado na descrição do PR (pré-requisito de research.md D-11)
+- [X] T002 [P] Verificar que `specs/005-sa-human-support-status/contracts/` (cópia de https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts , com `events/courier-msg-metadata.schema.json`, `events/chats-room-callback.schema.json` e `human-support-shared.schema.json`) está versionado no repositório e é lido por caminho relativo na raiz do repo; registrar o resultado na descrição do PR (pré-requisito de research.md D-11)
 
 ---
 
@@ -45,7 +45,7 @@
 - [X] T009 [P] Criar `core/humansupport/eventid.go` com a função `EventID(ticketUUID, event)` que calcula UUIDv5 por `crypto/sha1` com o namespace `4d3f6c0e-8a52-4b1d-9e7f-3a1c5b9d2e60` e o nome `"<ticket_uuid>:started"` ou `"<ticket_uuid>:ended"` (D-07, MFR-013); criar `core/humansupport/eventid_test.go` com os vetores de `research.md` D-07 (`uuid5(DNS,"www.example.com")` = `2ed6657d-e927-568b-95e1-2665a8aea6a2`; ticket `e0fa6b4b-92c2-4906-98dc-e1a9f6b141d2` → `started` `2d7cc97b-afbb-567b-847a-b3bdd509b547` e `ended` `cd10052a-44d7-51c9-83b6-499f068b9f17`)
 - [X] T010 Criar `core/humansupport/target.go` com `SelectWWCURN(preferred, urns)` (função pura: URN preferida se for de canal WWC; senão a primeira de canal WWC; senão vazio) e `ResolveTarget(ctx, rt, oa, ticket) (*Target, error)` que retorna `nil, nil` fora de escopo, nessa ordem: ticketer `wenichats` (sem I/O), URN gravada em `config["human-support-urn"]` (ou única URN WWC do contato para ticket antigo, F-13), canal existe em `oa` e é do tipo WWC, organização não suspensa, contato ativo (D-04, D-05, MFR-001, MFR-032); depende de T003 e T008
 - [X] T011 Criar `core/humansupport/emit.go` com o núcleo de emissão `queueAction(ctx, rt, target, metadata)`: `context.WithTimeout` com `HumanSupportEmitTimeoutMs`, `rt.RP.GetContext`, `DoWithTimeout`, execução em goroutine com `select` em `ctx.Done()` (canal com buffer 1), `recover` que converte o `panic` do `assert` de `QueueCourierMessages` em erro, e `msgio.QueueCourierMessages` direto (não `SendMessages`) com a mesma prioridade das respostas de ticket (D-02, D-09, F-02, F-03, F-04, MFR-005, MFR-028); depende de T005, T006, T007, T008
-- [X] T012 [P] Criar `core/humansupport/contract_test.go` com o carregamento dos três schemas de `docs/refs/009-sa-human-support-status/contracts/` em tempo de teste, compilação em Draft 2020-12 com `AssertFormat()` ligado e registro por `$id`, e os testes CT-01 (`$id` contém `/1.0.0/`), CT-02 (exemplos de `courier-msg-metadata`), CT-03 (exemplos de `chats-room-callback`) e CT-07 (constantes de `contract.go` iguais aos valores dos schemas) (contracts/contract-tests.md §2); depende de T001, T008
+- [X] T012 [P] Criar `core/humansupport/contract_test.go` com o carregamento dos três schemas de `specs/005-sa-human-support-status/contracts/` (fonte: https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts ) em tempo de teste, compilação em Draft 2020-12 com `AssertFormat()` ligado e registro por `$id`, e os testes CT-01 (`$id` contém `/1.0.0/`), CT-02 (exemplos de `courier-msg-metadata`), CT-03 (exemplos de `chats-room-callback`) e CT-07 (constantes de `contract.go` iguais aos valores dos schemas) (contracts/contract-tests.md §2); depende de T001, T008
 - [X] T013 [P] Adicionar em `core/humansupport/contract_test.go` os casos negativos de saída CN-01 a CN-16 e de entrada do grupo "violação estrutural" (contracts/contract-tests.md §3 e §4), mutando um exemplo válido por caso; depende de T012
 - [X] T014 Refatorar `handleEventCallback` em `services/tickets/wenichats/web.go` para ler o corpo com limite `callbackMaxBodyBytes` (1 MiB, constante nomeada) e responder `400` se estourar, mantendo a ordem atual (ticket `404`, `OrgAssets` `400`, tipo) e o comportamento de `msg.create` e `room.update` sem mudança (F-07, MFR-009, D-10); deixar o `switch` de tipo pronto para os casos novos; criar teste de regressão em `services/tickets/wenichats/web_test.go` que prova que `msg.create` e `room.update` do fixture atual não mudam de resposta (MSC-006)
 

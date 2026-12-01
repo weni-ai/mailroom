@@ -8,7 +8,7 @@ Guia de validação. Não contém código de implementação; o passo a passo de
 
 - Go 1.23.5.
 - Postgres 15 com o banco `mailroom_test` (como no CI), Redis 7 e RabbitMQ locais.
-- `docs/refs/009-sa-human-support-status/` presente no checkout (os testes de contrato leem os schemas dele; somente leitura).
+- Cópia dos três schemas em `contracts/` (fonte: https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status/contracts ). Os testes de contrato leem essa cópia.
 - Dependência de teste `github.com/santhosh-tekuri/jsonschema/v6` baixada (`go mod download`).
 - Nenhum segredo real: os testes definem um segredo falso por teste. Para uma execução manual, o segredo do `author` vem de `MAILROOM_HUMAN_SUPPORT_AUTHOR_SECRET` (qualquer valor de teste).
 
@@ -49,7 +49,7 @@ Detalhe dos casos de contrato: [contracts/contract-tests.md](./contracts/contrac
 
 ## Verificação manual opcional
 
-- Conferir os schemas fora do `go test`: `docs/refs/009-sa-human-support-status/validate.sh` (usa `ajv` via Node; só leitura).
+- Conferir o conjunto de contratos no repositório de specs do produto: https://github.com/weni-ai/vtex-cx-experience-specs/tree/main/specs/009-sa-human-support-status ([validate.sh](https://github.com/weni-ai/vtex-cx-experience-specs/blob/main/specs/009-sa-human-support-status/validate.sh), `ajv` via Node).
 - Com mailroom e courier locais, abrir um ticket `wenichats` de um contato WWC, disparar um `typing.start` pelo callback (`POST /mr/tickets/types/wenichats/event_callback/{ticketer}/{ticket}`) e ler a fila do courier no Redis para ver a ação. Não colar URN, e-mail nem segredo em tickets ou chats.
 
 ## Critérios de pronto desta validação
