@@ -1,3 +1,7 @@
+1.107.0
+----------
+ * feat: make human support visible in the Shopping Assistant. For Weni Chats tickets of contacts on a WWC channel, Mailroom now queues to Courier the start and end of the human support, `delivered` and `read` status of the shopper messages, the agent first name and a pseudonymous id in the replies, and the typing indicator of the agent. Nothing is saved as a message. The pseudonymous id needs MAILROOM_HUMAN_SUPPORT_AUTHOR_SECRET; without it the agent is shown without name
+
 1.106.4
 ----------
 * feat: send a channel object (channel_uuid, type, name, address) to Nexus on routed inbound messages
