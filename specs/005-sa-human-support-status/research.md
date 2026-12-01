@@ -154,6 +154,7 @@ Nenhum contradiz uma decisão `binding`. Cada um tem o tratamento adotado no pla
 
 ## 5. Perguntas que continuam abertas (não bloqueiam o plano)
 
+- **OQ-2** (Flows fecha ticket direto no banco?): **fechada** em 2026-12-01. O Flows nunca fecha ticket direto no banco; todo fechamento passa pelo mailroom (`room.update` ou `/mr/ticket/close`), então não há caminho sem `ended`.
 - **OQ-3** (prioridade em lote cumpre NFR-001 na fila do `courier`): com o tech lead do `courier`. Emitimos com a prioridade das respostas de ticket e medimos `mr_human_support_enqueue_elapsed`.
 - **OQ-8** (Product Spec sem tag): fixada no commit `5dbf6b3`; ver Complexity Tracking do plano.
 - **OQ-9** (perda com Redis totalmente fora): risco aceito R-01; o atraso na recuperação é tratado pelo socket.

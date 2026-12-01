@@ -48,7 +48,7 @@ Abordagem técnica (detalhe em [research.md](./research.md)):
 | Princípio | Gate | Resultado |
 |-----------|------|-----------|
 | I. Version Control and Review | Entra por PR com revisão e CI verde | Pass. Nenhum commit neste comando; branch `feat/sa-human-support-status`. |
-| **II. Security and Secrets** | Segredo do HMAC de `author` só em variável de ambiente; sem valor padrão real; nenhum segredo, e-mail ou URN em log, fixture ou doc; dependência nova com origem confiável | **Pass.** `MAILROOM_HUMAN_SUPPORT_AUTHOR_SECRET` vem de `runtime.Config` com padrão **vazio** e `help` sem valor (D-06). Ausente → `author` degradado, nunca um segredo embutido. Fixtures usam segredo e e-mails falsos. Teste de privacidade varre fila, `msgs_msg` e logs (MSC-005). `santhosh-tekuri/jsonschema/v6` é MIT, só em teste, não entra no binário; rodar a verificação de vulnerabilidades do CI após o `go get` (tarefa). |
+| **II. Security and Secrets** | Segredo do HMAC de `author` só em variável de ambiente; sem valor padrão real; nenhum segredo, e-mail ou URN em log, fixture ou doc; dependência nova com origem confiável | **Pass.** `MAILROOM_HUMAN_SUPPORT_AUTHOR_SECRET` vem de `runtime.Config` com padrão **vazio** e `help` sem valor (D-06). Ausente → `author` degradado, nunca um segredo embutido. Fixtures usam segredo e e-mails falsos. Teste de privacidade varre fila, `msgs_msg` e logs (MSC-005). `santhosh-tekuri/jsonschema/v6` é Apache-2.0 (verificado no `LICENSE` do módulo em cache), só em teste, não entra no binário; rodar a verificação de vulnerabilidades do CI após o `go get` (tarefa). |
 | **III. Never Trust the Client** | Todo campo de entrada validado por tipo, formato e limite; nada da entrada escolhe org, canal, contato ou URN | **Pass.** Callback: corpo ≤ 1 MiB, `type` conhecido, `room` UUID, `user` objeto, `external_ids` lista de 1 a 200 com cada id em `^[A-Za-z0-9_-]{1,64}$`, `first_name` ≤ 80 runas, e-mail validado (D-10). Escopo e destino saem do **ticket** da URL, nunca do corpo (D-05). Limitação conhecida: a URL do callback não tem token (existente), registrada como R-05. |
 | IV. Observability | Métricas Prometheus; logs sem dado pessoal | Pass. Três métricas novas (D-12), rótulos sem ID de contato. Logs só com UUIDs de ticket/contato/canal/projeto e `event_id`. |
 | V. Diagnosable Errors | Erro fatal chega ao Sentry com contexto de ID | Pass. Esgotamento do marco pendente e registro ilegível vão para a fila de falhas **e** log de erro com IDs. |
@@ -130,6 +130,7 @@ go.mod / go.sum                          # + jsonschema/v6 (teste)
 | R-04 | Pool Redis (36) sob pico. | Cabe com folga (F-14); métricas acompanham. |
 | R-05 | URL do callback sem token. | Fora do escopo; nada do corpo escolhe org/contato; `room` só é validado quanto ao formato. |
 | R-06 | `occurred_at` pode diferir da coluna em ≤ 1 ms (F-06). | Aceito. |
+| R-07 (OQ-3) | A prioridade em lote das respostas de ticket pode não cumprir NFR-001 (≤ 0,5 s até a fila, ≤ 1 s até o socket) na fila do `courier`. | Pendente com o tech lead do `courier`. O plano segue a prioridade das respostas (MFR-005) e mede `mr_human_support_enqueue_elapsed`. Sem essa confirmação, o P95 não tem prova. |
 
 ## Complexity Tracking
 
