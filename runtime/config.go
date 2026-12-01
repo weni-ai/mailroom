@@ -143,6 +143,15 @@ type Config struct {
 	ProcessingTTL int `help:"base processing task TTL in seconds"`
 
 	WenichatsAuthToken string `help:"wenichats authorization token"`
+
+	HumanSupportAuthorSecret             string `help:"secret of the HMAC that makes the opaque id of the human support agent (author) in the Shopping Assistant, empty degrades the author to its type only"`
+	HumanSupportEmitTimeoutMs            int    `validate:"min=1"                             help:"the maximum time in milliseconds to queue a human support action to courier"`
+	HumanSupportPendingMaxAttempts       int    `validate:"min=1"                             help:"the maximum number of attempts to queue a pending human support milestone (started/ended)"`
+	HumanSupportPendingBackoffSeconds    int    `validate:"min=1"                             help:"the initial backoff in seconds between attempts to queue a pending human support milestone, doubled on each failure"`
+	HumanSupportPendingBackoffMaxSeconds int    `validate:"min=1,gtefield=HumanSupportPendingBackoffSeconds" help:"the maximum backoff in seconds between attempts to queue a pending human support milestone"`
+	HumanSupportPendingTTLHours          int    `validate:"min=1"                             help:"how long in hours a pending human support milestone is kept"`
+	HumanSupportPendingIntervalSeconds   int    `validate:"min=1"                             help:"how often in seconds the job that requeues pending human support milestones runs"`
+	HumanSupportPendingBatchSize         int    `validate:"min=1"                             help:"the maximum number of pending human support milestones processed per run of the job"`
 }
 
 // NewDefaultConfig returns a new default configuration object
@@ -247,6 +256,15 @@ func NewDefaultConfig() *Config {
 		ZendeskTicketSyncInterval: 12,
 
 		WenichatsAuthToken: "",
+
+		HumanSupportAuthorSecret:             "",
+		HumanSupportEmitTimeoutMs:            1000,
+		HumanSupportPendingMaxAttempts:       8,
+		HumanSupportPendingBackoffSeconds:    30,
+		HumanSupportPendingBackoffMaxSeconds: 900,
+		HumanSupportPendingTTLHours:          24,
+		HumanSupportPendingIntervalSeconds:   30,
+		HumanSupportPendingBatchSize:         100,
 	}
 }
 
