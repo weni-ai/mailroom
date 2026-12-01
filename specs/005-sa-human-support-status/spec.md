@@ -15,8 +15,8 @@
 ## Inheritance from Product Spec
 
 - Product Spec: Atendimento humano visível no Shopping Assistant (tag, marcos, horário, status de leitura e nome do atendente) — https://github.com/weni-ai/vtex-cx-experience-specs/blob/5dbf6b398115c695326e59d65ce7113a8acaa97d/specs/009-sa-human-support-status/spec.md (cópia local: `docs/refs/009-sa-human-support-status/product-spec.md`)
-- Pinned version: commit `5dbf6b398115c695326e59d65ce7113a8acaa97d` (emenda de 2026-11-24). A Product Spec ainda não tem tag (ver OQ-8).
-- Architecture doc: Architecture Document da feature `009-sa-human-support-status`, arch-v1 **Draft**, sem tag e sem commit imutável (tag prevista `009-sa-human-support-status/arch-v1`; branch de origem `009-sa-human-support-status-architecture` em `weni-ai/vtex-cx-experience-specs`; cópia local: `docs/refs/009-sa-human-support-status/architecture.md`). Contratos 1.0.0 em `docs/refs/009-sa-human-support-status/contracts/`.
+- Pinned version: commit `5dbf6b398115c695326e59d65ce7113a8acaa97d` (emenda de 2026-11-24). A Product Spec ainda não tem tag (ver OQ-8); waiver de XIII registrado em plan.md (Complexity Tracking).
+- Architecture doc: https://github.com/weni-ai/vtex-cx-experience-specs/blob/4f2c4b4906e7a53c53bdbb89dd75a0cedb492b27/specs/009-sa-human-support-status/architecture.md — Architecture Document da feature `009-sa-human-support-status`, arch-v1 **Draft**, pinado pelo commit `4f2c4b4906e7a53c53bdbb89dd75a0cedb492b27` (último commit que alterou o arquivo na branch `009-sa-human-support-status-architecture`; cópia local idêntica, blob `d8b7b2cf7e1e57f7f4556f713d281b1c847f0a55`). Tag prevista `009-sa-human-support-status/arch-v1` quando aprovada; a fixação passa a ser essa tag nesse momento. Cópia local: `docs/refs/009-sa-human-support-status/architecture.md`. Contratos 1.0.0 em `docs/refs/009-sa-human-support-status/contracts/`.
 - Inherited binding decisions: BD-001 a BD-009 (em especial BD-001, BD-002, BD-003, BD-005, BD-009); AD-001, AD-002, AD-003, AD-004, AD-005, AD-006, AD-007 e AD-009 (`binding`). AD-008 é `guidance` e não gera trabalho no mailroom. O mailroom não tem papel no AD-009: não conhece a configuração de confirmação de leitura.
 - Scope of this spec: a linha `mailroom` (Engine) do *Impact Map* do Architecture Document: (1) aceitar `typing.start` e `msg.read` no callback de sala; (2) montar e gravar `author` nas respostas do atendente; (3) traduzir `typing.start` em ação `typing_indicator` com `author`; (4) traduzir `msg.read` em ação `message_status` `read`; (5) emitir `human_support_event` `started` e `ended` a partir do ticket `wenichats`; (6) emitir `message_status` `delivered` quando o repasse ao Live Desk dá certo. Fora desta spec: tudo o que `chats-engine`, `courier`, `weni-webchat-socket`, `webchat-service` e `webchat-react` fazem por dentro.
 - Divergences: none
@@ -276,7 +276,7 @@ Lidas no checkout atual (`main`; o Architecture Document registra o mailroom em 
 | Princípio | Onde esta spec responde |
 |-----------|------------------------|
 | II Segredos | MFR-007: segredo do HMAC em `MAILROOM_*`, fora de logs |
-| III Nunca confiar no cliente | MFR-009, MFR-015, MFR-017, MFR-026: callback validado e com limite de tamanho |
+| III Nunca confiar no cliente | MFR-009, MFR-015, MFR-017, MFR-026: callback validado e com limite de tamanho. Ausência de autenticação no callback: exceção aceita em plan.md (Complexity Tracking) |
 | IV e V Observabilidade e erros | MFR-006: só IDs, canal e projeto |
 | VI Contratos versionados | MFR-003, MFR-029: aditivo, contratos 1.0.0, tolera formato antigo e novo |
 | VII Falhar com graça | MFR-002: falha ao enfileirar nunca impede abrir, fechar ou repassar |
