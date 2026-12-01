@@ -14,6 +14,7 @@ import (
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/gsm7"
 	"github.com/nyaruka/gocommon/urns"
+	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/assets"
 	"github.com/nyaruka/goflow/envs"
 	"github.com/nyaruka/goflow/excellent"
@@ -374,6 +375,48 @@ func NewOutgoingWppBroadcastMsg(rt *runtime.Runtime, org *Org, channel *Channel,
 // NewOutgoingMsg creates an outgoing message that does not belong to any flow or broadcast, it's used to the a direct message to the contact
 func NewOutgoingMsg(rt *runtime.Runtime, org *Org, channel *Channel, contactID ContactID, out *flows.MsgOut, createdOn time.Time, extraMetadata map[string]interface{}) (*Msg, error) {
 	return newOutgoingMsg(rt, org, channel, contactID, out, createdOn, nil, NilBroadcastID, extraMetadata)
+}
+
+// NewCourierActionMsg creates an in-memory outgoing "action" for courier (typing indicator, human support event, message
+// status). It is not a message: it has no database id, it is never inserted in msgs_msg and no topup is allocated for
+// it. It carries the passed in metadata (which must include `action_type`) and is meant to be queued to courier only.
+//
+// The URN must carry the `id` of the contact URN and the channel must be set, otherwise courier can't take it and an
+// error is returned (queueing such a message would panic).
+func NewCourierActionMsg(org *Org, channel *Channel, contactID ContactID, urn urns.URN, metadata map[string]interface{}) (*Msg, error) {
+	if org == nil || channel == nil {
+		return nil, errors.New("can't create an action without org and channel")
+	}
+	if len(metadata) == 0 {
+		return nil, errors.New("can't create an action without metadata")
+	}
+
+	msg := &Msg{}
+	m := &msg.m
+	m.UUID = flows.MsgUUID(uuids.New())
+	m.Text = ""
+	m.HighPriority = false
+	m.Direction = DirectionOut
+	m.Status = MsgStatusQueued
+	m.Visibility = VisibilityVisible
+	m.MsgType = MsgTypeFlow
+	m.MsgCount = 1
+	m.ContactID = contactID
+	m.OrgID = org.ID()
+	m.TopupID = NilTopupID
+	m.CreatedOn = dates.Now()
+	m.Template = null.NullString
+	m.Metadata = null.NewMap(metadata)
+
+	msg.SetChannel(channel)
+	if err := msg.SetURN(urn); err != nil {
+		return nil, err
+	}
+	if msg.URN() == urns.NilURN {
+		return nil, errors.New("can't create an action without a URN")
+	}
+
+	return msg, nil
 }
 
 func newOutgoingMsg(rt *runtime.Runtime, org *Org, channel *Channel, contactID ContactID, out *flows.MsgOut, createdOn time.Time, session *Session, broadcastID BroadcastID, extraMetadata map[string]interface{}) (*Msg, error) {

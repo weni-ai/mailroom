@@ -1232,3 +1232,56 @@ func TestWppBroadcastCustomData(t *testing.T) {
 		assert.Equal(t, contractCustomData(), models.CustomData(got))
 	})
 }
+
+func TestNewCourierActionMsg(t *testing.T) {
+	ctx, rt, db, _ := testsuite.Get()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	oa, err := models.GetOrgAssets(ctx, rt, testdata.Org1.ID)
+	require.NoError(t, err)
+	channel := oa.ChannelByUUID(testdata.TwilioChannel.UUID)
+	require.NotNil(t, channel)
+
+	metadata := map[string]interface{}{"action_type": "typing_indicator", "author": map[string]interface{}{"type": "human_agent"}}
+	urn := urns.URN(fmt.Sprintf("tel:+16055741111?id=%d&channel=%s", testdata.Cathy.URNID, channel.UUID()))
+
+	msg, err := models.NewCourierActionMsg(oa.Org(), channel, testdata.Cathy.ID, urn, metadata)
+	require.NoError(t, err)
+
+	// an outgoing, queued, empty message that is not a flow message in the sense of billing
+	assert.Equal(t, models.DirectionOut, msg.Direction())
+	assert.Equal(t, models.MsgStatusQueued, msg.Status())
+	assert.Equal(t, "", msg.Text())
+	assert.False(t, msg.HighPriority())
+	assert.Equal(t, models.NilTopupID, msg.TopupID())
+	assert.Equal(t, 1, msg.MsgCount())
+	assert.Equal(t, testdata.Cathy.ID, msg.ContactID())
+	assert.NotEqual(t, flows.MsgUUID(""), msg.UUID())
+	assert.Equal(t, channel.UUID(), msg.Channel().UUID())
+
+	// the metadata is what we passed in
+	raw, err := json.Marshal(msg)
+	require.NoError(t, err)
+	parsed := map[string]interface{}{}
+	require.NoError(t, json.Unmarshal(raw, &parsed))
+	assert.Equal(t, "typing_indicator", parsed["metadata"].(map[string]interface{})["action_type"])
+
+	// a second action gets its own uuid
+	other, err := models.NewCourierActionMsg(oa.Org(), channel, testdata.Cathy.ID, urn, metadata)
+	require.NoError(t, err)
+	assert.NotEqual(t, msg.UUID(), other.UUID())
+
+	// building it saves nothing: no message row and no topup use
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM msgs_msg`).Returns(0)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM orgs_topupcredits`).Returns(0)
+
+	// courier can't take one without the id of the URN, or without channel, org or metadata
+	_, err = models.NewCourierActionMsg(oa.Org(), channel, testdata.Cathy.ID, urns.URN("tel:+16055741111"), metadata)
+	assert.Error(t, err)
+	_, err = models.NewCourierActionMsg(oa.Org(), nil, testdata.Cathy.ID, urn, metadata)
+	assert.Error(t, err)
+	_, err = models.NewCourierActionMsg(nil, channel, testdata.Cathy.ID, urn, metadata)
+	assert.Error(t, err)
+	_, err = models.NewCourierActionMsg(oa.Org(), channel, testdata.Cathy.ID, urn, nil)
+	assert.Error(t, err)
+}
