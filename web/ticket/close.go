@@ -5,11 +5,13 @@ import (
 	"net/http"
 
 	"github.com/nyaruka/goflow/utils"
+	"github.com/nyaruka/mailroom/core/humansupport"
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/tasks/handler"
 	"github.com/nyaruka/mailroom/runtime"
 	"github.com/nyaruka/mailroom/web"
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 )
 
 func init() {
@@ -45,6 +47,17 @@ func handleClose(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *m
 	evts, err := models.CloseTickets(ctx, rt, oa, request.UserID, tickets, true, request.Force, l, "")
 	if err != nil {
 		return nil, http.StatusInternalServerError, errors.Wrap(err, "error closing tickets")
+	}
+
+	// evts only has the tickets that went from open to closed now, so each one is a real transition. The `ended`
+	// milestone is queued explicitly here (not inside CloseTickets). A failure is only logged: the tickets are closed.
+	for t := range evts {
+		if !humansupport.InScopeTicketer(oa, t) {
+			continue
+		}
+		if err := humansupport.EmitEnded(ctx, rt, oa, t); err != nil {
+			logrus.WithFields(logrus.Fields{"ticket_uuid": t.UUID(), "contact_id": t.ContactID()}).WithError(err).Error("error emitting human support ended milestone")
+		}
 	}
 
 	rc := rt.RP.Get()
