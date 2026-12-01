@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weni.ai/contracts/sa-human-support-status/1.0.0/events/chats-room-callback.schema.json",
+  "title": "chats-engine -> mailroom room callback (delta)",
+  "description": "Delta over the body chats-engine POSTs to the room `callback_url` (`https://<mailroom>/mr/tickets/types/wenichats/event_callback/{ticketer}/{ticket}`, set by mailroom when it opens the room). Today mailroom accepts `msg.create` and `room.update` and answers 400 `invalid event type` for anything else, so mailroom MUST be deployed before chats-engine sends the new types (Delivery Sequence).\n\n- `msg.create`: shape unchanged (MessageWSSerializer). New obligation: for agent messages, `content.user.first_name` and `content.user.email` MUST keep being sent; mailroom now consumes them (AD-005). `first_name` may be empty when the agent has no name configured.\n- `room.update`: shape unchanged. New obligation: it MUST be sent on EVERY path that closes a room (agent close, close in queue, bulk close, inactivity close and the external API close, which today calls `notify_queue('close')` without callback), because it is the only source of the `ended` milestone (FR-003, FR-006).\n- `typing.start` (new): sent while a Live Desk agent types in the room, at most once every 5 s per room and agent (heartbeat). There is no stop event: the widget hides the indicator 10 s after the last heartbeat or when the agent's message arrives (AD-004, NFR-002).\n- `msg.read` (new): sent when the assigned agent opens the room (today `room_mark_read`) and, while the agent keeps the room open on screen, whenever new contact messages arrive. Lists the `external_id` of the contact messages that became read and were not read before; contact messages without `external_id` are skipped. Batches of at most 200 ids; more ids = more events (AD-003, FR-019, BD-002). Read confirmation setting (AD-009, BD-009): `msg.read` is sent ONLY while the project's read confirmation setting is ON at read time, and lists ONLY contact messages that were received in the room while the setting was ON (eligibility recorded by chats-engine when the message arrives; messages received before this rule was deployed count as eligible). With the setting OFF, no `msg.read` is sent at all, and messages received while it was OFF never appear in a later `msg.read`, even after it is turned back ON (FR-048, FR-050). The setting itself is never sent in this callback or any other contract (FR-051).\n\nmailroom answers 200 `{\"status\":\"handled\"}` on success, 400 on an invalid body and 404 for an unknown ticket, as today. chats-engine retries only on 5xx/429/timeout with bounded attempts (chats-engine XI); every new event is idempotent on the mailroom side.",
+  "type": "object",
+  "required": ["type", "content"],
+  "oneOf": [
+    { "$ref": "#/$defs/msgCreate" },
+    { "$ref": "#/$defs/roomUpdate" },
+    { "$ref": "#/$defs/typingStart" },
+    { "$ref": "#/$defs/msgRead" }
+  ],
+  "$defs": {
+    "user": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["first_name", "email"],
+      "properties": {
+        "first_name": { "type": "string", "maxLength": 150 },
+        "last_name": { "type": "string", "description": "Never forwarded beyond mailroom (BD-003)." },
+        "email": { "type": "string", "format": "email", "description": "Used only by mailroom to compute author.id; never forwarded (BD-003)." }
+      }
+    },
+    "msgCreate": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "msg.create" },
+        "content": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["uuid", "room", "created_on"],
+          "properties": {
+            "uuid": { "type": "string", "format": "uuid" },
+            "room": { "type": "string", "format": "uuid" },
+            "text": { "type": ["string", "null"] },
+            "created_on": { "type": "string", "format": "date-time" },
+            "user": {
+              "oneOf": [{ "$ref": "#/$defs/user" }, { "type": "null" }],
+              "description": "Present (object) for messages written by a Live Desk agent, including the automatic opening message sent on the agent's behalf. Null for Live Desk system messages, which mailroom tags as `author = {type: human_agent}` without name or id (AD-005), never as AI agent."
+            }
+          }
+        }
+      }
+    },
+    "roomUpdate": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "room.update" },
+        "content": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "typingStart": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "typing.start" },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["room", "user"],
+          "properties": {
+            "room": { "type": "string", "format": "uuid" },
+            "user": { "$ref": "#/$defs/user" }
+          }
+        }
+      }
+    },
+    "msgRead": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "msg.read" },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["room", "external_ids"],
+          "properties": {
+            "room": { "type": "string", "format": "uuid" },
+            "external_ids": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": { "$ref": "../human-support-shared.schema.json#/$defs/clientMessageId" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "type": "msg.create",
+      "content": {
+        "uuid": "0d4c8f5e-3f0a-4a3e-9b7e-5d3c2b1a0f9e",
+        "room": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "text": "Oi! Sou a Julia, vou te ajudar com a troca.",
+        "created_on": "2026-11-03T17:36:12.441Z",
+        "user": { "first_name": "Julia", "last_name": "Souza", "email": "julia.souza@loja.com.br" }
+      }
+    },
+    {
+      "type": "room.update",
+      "content": { "uuid": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "is_active": false, "ended_at": "2026-11-03T17:41:47.903Z" }
+    },
+    {
+      "type": "typing.start",
+      "content": {
+        "room": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "user": { "first_name": "Julia", "last_name": "Souza", "email": "julia.souza@loja.com.br" }
+      }
+    },
+    {
+      "type": "msg.read",
+      "content": {
+        "room": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+        "external_ids": ["msg_1793195220123_k3j9x2", "msg_1793195231456_p0q8w1"]
+      }
+    }
+  ]
+}

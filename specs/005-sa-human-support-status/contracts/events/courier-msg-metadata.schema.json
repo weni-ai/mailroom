@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://weni.ai/contracts/sa-human-support-status/1.0.0/events/courier-msg-metadata.schema.json",
+  "title": "mailroom -> courier queued msg `metadata` (delta)",
+  "description": "Delta over the `metadata` object of the msg JSON that mailroom queues for courier (mailroom core/models/msgs.go `Msg.MarshalJSON`; courier backends/rapidpro/msg.go `Metadata_`). Extends the existing keys (custom_data, interaction_type, action_type, ...); every other key keeps its meaning.\n\nTwo kinds of queued msg carry the new keys:\n\n1. Live Desk agent reply (mailroom `tickets.SendReply` / `SendReplyWithCatalog`, from the chats-engine `msg.create` callback): a normal outgoing msg, persisted in `msgs_msg` with its metadata. New key `author` (human_agent, first name snapshot + opaque id; without name and id when the Live Desk message has no agent). This metadata is the durable snapshot of the agent name (FR-028).\n\n2. Action (not a message): `action_type` is present and courier treats the msg as an action — calls the handler's action sender, never writes a msg status, and the msg is never inserted in `msgs_msg` (same treatment `typing_indicator` already gets). Values:\n   - `typing_indicator` (existing): may now carry `author`; without `author` it keeps meaning the AI agent.\n   - `human_support_event` (new): carries `human_support_event`.\n   - `message_status` (new): carries `message_status` (only `delivered` and `read`).\n\nScope rules (AD-002, AD-006): mailroom queues the new action types and `author` only for tickets of the `wenichats` ticketer whose contact talks through a WWC (Shopping Assistant) channel URN; the msg targets that channel and URN. Handlers other than WWC MUST ignore `author` and MUST NOT send anything for `human_support_event` or `message_status` (WhatsApp unchanged, BD-001, FR-043). Actions are queued with the same priority as ticket replies so a milestone never overtakes the message before it.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "author": { "$ref": "../human-support-shared.schema.json#/$defs/author" },
+    "action_type": { "enum": ["typing_indicator", "human_support_event", "message_status"] },
+    "human_support_event": { "$ref": "../human-support-shared.schema.json#/$defs/humanSupportEvent" },
+    "message_status": { "$ref": "../human-support-shared.schema.json#/$defs/messageStatusUpdate" }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["action_type"], "properties": { "action_type": { "const": "human_support_event" } } },
+      "then": { "required": ["human_support_event"] }
+    },
+    {
+      "if": { "required": ["action_type"], "properties": { "action_type": { "const": "message_status" } } },
+      "then": { "required": ["message_status"] }
+    },
+    {
+      "if": { "required": ["author"] },
+      "then": { "properties": { "author": { "properties": { "type": { "const": "human_agent" } } } } }
+    }
+  ],
+  "examples": [
+    {
+      "chats_msg_uuid": "0d4c8f5e-3f0a-4a3e-9b7e-5d3c2b1a0f9e",
+      "author": { "type": "human_agent", "name": "Julia", "id": "ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f" }
+    },
+    {
+      "action_type": "typing_indicator",
+      "author": { "type": "human_agent", "name": "Julia", "id": "ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f" }
+    },
+    {
+      "action_type": "human_support_event",
+      "human_support_event": { "event_id": "6f1d2c3b-4a59-5e6f-8a7b-9c0d1e2f3a4b", "event": "started", "occurred_at": "2026-11-03T17:34:05.120Z" }
+    },
+    {
+      "action_type": "message_status",
+      "message_status": { "ids": ["msg_1793195220123_k3j9x2"], "status": "delivered" }
+    }
+  ]
+}

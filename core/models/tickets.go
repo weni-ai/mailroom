@@ -123,6 +123,13 @@ func (t *Ticket) TopicID() TopicID          { return t.t.TopicID }
 func (t *Ticket) Body() string              { return t.t.Body }
 func (t *Ticket) AssigneeID() UserID        { return t.t.AssigneeID }
 func (t *Ticket) LastActivityOn() time.Time { return t.t.LastActivityOn }
+
+// OpenedOn returns when this ticket was opened. For a ticket that was just inserted it is the value assigned by the
+// database (InsertTickets returns it).
+func (t *Ticket) OpenedOn() time.Time { return t.t.OpenedOn }
+
+// ClosedOn returns when this ticket was closed, nil if it is not closed
+func (t *Ticket) ClosedOn() *time.Time { return t.t.ClosedOn }
 func (t *Ticket) Config(key string) string {
 	return t.t.Config.GetString(key, "")
 }
@@ -369,7 +376,7 @@ INSERT INTO
   tickets_ticket(uuid,  org_id,  contact_id,  ticketer_id,  external_id,  status,  topic_id,  body,  assignee_id,  config,  opened_on, modified_on, last_activity_on)
   VALUES(        :uuid, :org_id, :contact_id, :ticketer_id, :external_id, :status, :topic_id, :body, :assignee_id, :config, NOW(),     NOW()      , NOW())
 RETURNING
-  id
+  id, opened_on
 `
 
 // InsertTickets inserts the passed in tickets returning any errors encountered

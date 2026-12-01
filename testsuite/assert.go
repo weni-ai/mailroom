@@ -101,3 +101,40 @@ func (q *Query) Columns(expected map[string]interface{}, msgAndArgs ...interface
 	assert.NoError(q.t, err, msgAndArgs...)
 	assert.Equal(q.t, expected, actual, msgAndArgs...)
 }
+
+// CourierQueuedMsgs returns every msg queued to courier, as generic JSON objects in queue order, by queue key
+func CourierQueuedMsgs(t testing.TB) map[string][]map[string]interface{} {
+	rc := getRC()
+	defer rc.Close()
+
+	queueKeys, err := redis.Strings(rc.Do("KEYS", "msgs:????????-*"))
+	require.NoError(t, err)
+
+	all := make(map[string][]map[string]interface{}, len(queueKeys))
+	for _, queueKey := range queueKeys {
+		items, err := redis.Strings(rc.Do("ZRANGE", queueKey, 0, -1))
+		require.NoError(t, err)
+
+		for _, item := range items {
+			var batch []map[string]interface{}
+			require.NoError(t, json.Unmarshal([]byte(item), &batch))
+			all[queueKey] = append(all[queueKey], batch...)
+		}
+	}
+	return all
+}
+
+// CourierQueuedActions returns the msgs queued to courier that are actions (they carry `metadata.action_type`)
+func CourierQueuedActions(t testing.TB) []map[string]interface{} {
+	var actions []map[string]interface{}
+	for _, msgs := range CourierQueuedMsgs(t) {
+		for _, m := range msgs {
+			if md, ok := m["metadata"].(map[string]interface{}); ok {
+				if _, isAction := md["action_type"]; isAction {
+					actions = append(actions, m)
+				}
+			}
+		}
+	}
+	return actions
+}

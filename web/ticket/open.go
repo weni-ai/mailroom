@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/assets/static"
 	"github.com/nyaruka/goflow/envs"
 	"github.com/nyaruka/goflow/excellent/types"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/utils"
+	"github.com/nyaruka/mailroom/core/humansupport"
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/tasks/rabbitmq/publishers"
 	sqsPublishers "github.com/nyaruka/mailroom/core/tasks/sqs/publishers"
@@ -17,6 +19,7 @@ import (
 	"github.com/nyaruka/mailroom/runtime"
 	"github.com/nyaruka/mailroom/web"
 	"github.com/pkg/errors"
+	"github.com/sirupsen/logrus"
 )
 
 func init() {
@@ -77,6 +80,15 @@ func handleOpen(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *mo
 		return nil, 400, err
 	}
 
+	// a wenichats ticket of a contact that talks through a WWC channel records the URN its human support milestones
+	// are addressed to, so both milestones use the same one
+	var ticketConfig map[string]interface{}
+	if ticketer.Type() == humansupport.TicketerTypeWenichats {
+		if urn := humansupport.SelectWWCURN(oa, contactModel.URNs()); urn != urns.NilURN {
+			ticketConfig = map[string]interface{}{humansupport.TicketConfigURN: string(urn)}
+		}
+	}
+
 	newTicket := models.NewTicket(
 		openedTicket.UUID(),
 		request.OrgID,
@@ -86,7 +98,7 @@ func handleOpen(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *mo
 		request.TopicID,
 		openedTicket.Body(),
 		models.NilUserID,
-		nil,
+		ticketConfig,
 	)
 
 	tx, err := rt.DB.BeginTxx(ctx, nil)
@@ -113,6 +125,14 @@ func handleOpen(ctx context.Context, rt *runtime.Runtime, r *http.Request, l *mo
 	err = tx.Commit()
 	if err != nil {
 		return nil, 500, errors.Wrap(err, "error committing transaction")
+	}
+
+	// the ticket is saved as open: queue its human support `started` milestone. Whatever happens here, the ticket
+	// is open and the API answers as it always did.
+	if humansupport.InScopeTicketer(oa, newTicket) {
+		if err := humansupport.EmitStarted(ctx, rt, oa, newTicket); err != nil {
+			logrus.WithFields(logrus.Fields{"ticket_uuid": newTicket.UUID(), "contact_id": newTicket.ContactID()}).WithError(err).Error("error emitting human support started milestone")
+		}
 	}
 
 	// send to rmq
