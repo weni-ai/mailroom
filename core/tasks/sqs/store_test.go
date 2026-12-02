@@ -57,15 +57,31 @@ func hlen(t *testing.T, rc redis.Conn, key string) int {
 	return n
 }
 
-// activeScore returns the number of leases of an org, or -1 if the org is not in active
-func activeScore(t *testing.T, rc redis.Conn, orgID int) float64 {
+// inActive reports the lease count of an org in active, and whether the org is listed there at all
+func inActive(t *testing.T, rc redis.Conn, orgID int) (float64, bool) {
 	t.Helper()
 	score, err := redis.Float64(rc.Do("zscore", keyActive, orgID))
 	if err == redis.ErrNil {
-		return -1
+		return 0, false
 	}
 	require.NoError(t, err)
+	return score, true
+}
+
+// activeScore returns the lease count of an org that must be listed in active
+func activeScore(t *testing.T, rc redis.Conn, orgID int) float64 {
+	t.Helper()
+	score, ok := inActive(t, rc, orgID)
+	require.True(t, ok, "expected org %d to be in %s", orgID, keyActive)
 	return score
+}
+
+// assertActiveSettled checks that an org with no work in flight was either removed from active by pop or sits at 0
+func assertActiveSettled(t *testing.T, rc redis.Conn, orgID int) {
+	t.Helper()
+	if score, ok := inActive(t, rc, orgID); ok {
+		assert.Equal(t, float64(0), score)
+	}
 }
 
 func TestStoreEnqueueIsAtomic(t *testing.T) {
@@ -205,7 +221,8 @@ func TestStoreRescheduleWithoutLeaseDoesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Equal(t, 0, zcard(t, rc, keyDelayed))
-	assert.Equal(t, float64(-1), activeScore(t, rc, 4), "no org may be created for a lost lease")
+	_, listed := inActive(t, rc, 4)
+	assert.False(t, listed, "no org may be created for a lost lease")
 }
 
 func TestStorePopOrdersByQueuedOnWithinOrg(t *testing.T) {
@@ -313,5 +330,5 @@ func TestStoreOnlyOneActorWinsALease(t *testing.T) {
 	assert.Equal(t, 1, wins, "exactly one actor may take over a lease")
 	assert.Equal(t, 0, zcard(t, rc, keyInflight))
 	assert.Equal(t, 0, hlen(t, rc, keyInflightValue))
-	assert.GreaterOrEqual(t, activeScore(t, rc, 6), float64(0))
+	assertActiveSettled(t, rc, 6)
 }

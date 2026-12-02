@@ -250,7 +250,7 @@ func TestHandleSqsPublish_GivesUpAfterMaxAttempts(t *testing.T) {
 	assert.Equal(t, 0, zcard(t, rc, keyDelayed))
 	assert.Equal(t, 0, zcard(t, rc, keyInflight))
 	assert.Equal(t, 0, hlen(t, rc, keyInflightValue))
-	assert.GreaterOrEqual(t, activeScore(t, rc, 3), float64(0))
+	assertActiveSettled(t, rc, 3)
 	assert.Subset(t, []string{keyActive}, redisKeys(t, rt))
 }
 
@@ -304,7 +304,14 @@ func TestForeman_SlowSendDoesNotBlockOtherSends(t *testing.T) {
 	wg := &sync.WaitGroup{}
 	foreman := mailroom.NewForeman(rt, wg, queue.SqsPublish, 2)
 	foreman.Start()
-	defer foreman.Stop()
+	var stopOnce sync.Once
+	stopForeman := func() {
+		stopOnce.Do(func() {
+			foreman.Stop()
+			wg.Wait()
+		})
+	}
+	t.Cleanup(stopForeman)
 
 	sentFor := func(org int) bool {
 		for _, e := range eventsOf(hook, eventSent) {
@@ -322,8 +329,12 @@ func TestForeman_SlowSendDoesNotBlockOtherSends(t *testing.T) {
 
 	// the slow one completes on its own and everything is settled
 	require.Eventually(t, func() bool { return sentFor(1) }, 10*time.Second, 50*time.Millisecond)
+	stopForeman()
+
 	assert.Equal(t, 0, zcard(t, rc, keyInflight))
-	assert.GreaterOrEqual(t, activeScore(t, rc, 1), float64(0))
+	assert.Equal(t, 0, hlen(t, rc, keyInflightValue))
+	assertActiveSettled(t, rc, 1)
+	assertActiveSettled(t, rc, 2)
 }
 
 // Q-13: only a delivery that took strictly more than 5 minutes since ticket creation is reported, once, with where the time went

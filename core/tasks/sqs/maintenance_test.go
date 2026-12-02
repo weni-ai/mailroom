@@ -111,7 +111,7 @@ func TestMaintenance_ExpiredLeaseWithoutAttemptsLeftIsGivenUp(t *testing.T) {
 	assert.Equal(t, 0, zcard(t, rc, orgKey(5)))
 	assert.Equal(t, 0, zcard(t, rc, keyInflight))
 	assert.Equal(t, 0, hlen(t, rc, keyInflightValue))
-	assert.GreaterOrEqual(t, activeScore(t, rc, 5), float64(0))
+	assertActiveSettled(t, rc, 5)
 	assert.Empty(t, eventsOf(hook, eventRecovered))
 
 	dead := eventsOf(hook, eventDeadLettered)
