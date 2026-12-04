@@ -2,6 +2,7 @@ package sqs
 
 import (
 	"encoding/json"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -211,7 +212,14 @@ func TestStoreRescheduleThenPromote(t *testing.T) {
 
 	scores, err := redis.Strings(rc.Do("zrange", orgKey(4), 0, -1, "withscores"))
 	require.NoError(t, err)
-	assert.Equal(t, queueScore(queuedOn.Add(time.Minute)), scores[1])
+
+	// Redis stores the score as a number and returns it without trailing zeros ("….66476"), while queueScore always
+	// writes six decimals ("….664760"), so the two are compared as numbers
+	got, err := strconv.ParseFloat(scores[1], 64)
+	require.NoError(t, err)
+	want, err := strconv.ParseFloat(queueScore(queuedOn.Add(time.Minute)), 64)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 }
 
 func TestStoreRescheduleWithoutLeaseDoesNothing(t *testing.T) {
