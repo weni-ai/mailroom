@@ -218,19 +218,8 @@ Desvios e fatos descobertos durante a execução (a especificação e os contrat
 - **T008 / `TaskSource`**: a assinatura final é `Pop(rt, rc)` e `Release(rt, rc, task)` (recebe o runtime). O `Release` do `sqs_publish` é vazio; o foreman não chama `MarkTaskComplete` para essa fila. O `EndProcessing` do `send_history` continua em `handleTask`.
 - **Scores em epoch ms**: `sqs_publish:delayed` e `sqs_publish:inflight` usam milissegundos do relógio Redis (`TIME`); `data-model.md` ajustado. O token de lease é hexadecimal aleatório gerado no Go.
 - **Eventos extras**: `ack_failed` (confirmação falhou) e `reclaim_dropped` (tarefa ilegível descartada na recuperação) foram acrescentados a `contracts/publish-logs.md`.
-- **T034**: `first_attempt_at` só é gravado quando `attempt == 0`; um item recuperado com `attempt > 0` não o redefine.
-- **T038**: `retry_persist_failed` passou a incluir `next_attempt_at` (relógio do processo, pois o Redis falhou), conforme o contrato.
-- **Arquivos de teste novos**: `web/ticket/open_test.go` (não existia), `core/tasks/sqs/helpers_test.go`, `testsuite/sqs.go` (SQS falso via `httptest`).
-- **Gates (T039)**: `go vet ./...` mostra apenas avisos preexistentes em arquivos não alterados (`cmd/mailroom/main.go`, `core/tasks/tickets/send_ticket_history_test.go`, `web/server.go`).
-
-## Notas da implementação
-
-Desvios e fatos descobertos durante a execução (a especificação e os contratos foram ajustados onde indicado):
-
-- **T016 / contrato SQS**: o fixture capturado do código anterior à mudança mostra que `MessageGroupId` já era enviado como *atributo de mensagem* também em fila padrão (não FIFO). O comportamento real foi mantido e o contrato `sqs-ticket-message.md` foi corrigido. O parâmetro `MessageGroupId` do SQS e o `MessageDeduplicationId` continuam exclusivos de fila `.fifo`.
-- **T008 / `TaskSource`**: a assinatura final é `Pop(rt, rc)` e `Release(rt, rc, task)` (recebe o runtime). O `Release` do `sqs_publish` é vazio; o foreman não chama `MarkTaskComplete` para essa fila. O `EndProcessing` do `send_history` continua em `handleTask`.
-- **Scores em epoch ms**: `sqs_publish:delayed` e `sqs_publish:inflight` usam milissegundos do relógio Redis (`TIME`); `data-model.md` ajustado. O token de lease é hexadecimal aleatório gerado no Go.
-- **Eventos extras**: `ack_failed` (confirmação falhou) e `reclaim_dropped` (tarefa ilegível descartada na recuperação) foram acrescentados a `contracts/publish-logs.md`.
+- **Backoff de retry (FR-003)**: o intervalo deixou de ser fixo. `SqsPublishDelayIntervalMs` é a base, que dobra a cada falha até 1 minuto (`retryDelay`), para cobrir indisponibilidades de ~6 minutos com os padrões em vez de ~20 s. Sem novo nome de configuração; a descrição da flag e o FR-003 foram atualizados.
+- **`sent` sem `created_on`**: quando o instante de criação é desconhecido (tarefas enfileiradas pela `main` antes deste deploy, cujo corpo não tinha `created_on`), `created_on` e `created_to_sent_ms` são omitidos em `sent`, em vez de registrar uma data zero. `contracts/publish-logs.md` registra a regra.
 - **T034**: `first_attempt_at` só é gravado quando `attempt == 0`; um item recuperado com `attempt > 0` não o redefine.
 - **T038**: `retry_persist_failed` passou a incluir `next_attempt_at` (relógio do processo, pois o Redis falhou), conforme o contrato.
 - **Arquivos de teste novos**: `web/ticket/open_test.go` (não existia), `core/tasks/sqs/helpers_test.go`, `testsuite/sqs.go` (SQS falso via `httptest`).

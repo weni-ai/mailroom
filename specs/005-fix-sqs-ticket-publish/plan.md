@@ -29,7 +29,7 @@ A abordagem: (1) cliente SQS com snapshot de conexão e reconexão por geração
 **Performance Goals**:
 - Operação normal: 95% das mensagens enviadas até 60 s após o enfileiramento (SC-002).
 - Paralelismo: um envio lento não reduz a concorrência além de um worker (SC-003).
-- Latência adicional de retry: no máximo ~1 s (tick do loop de manutenção) somado ao intervalo `SqsPublishDelayIntervalMs`.
+- Latência adicional de retry: no máximo ~1 s (tick do loop de manutenção) somado ao intervalo de espera da tentativa. O intervalo parte de `SqsPublishDelayIntervalMs` e dobra a cada falha, até 1 minuto (`retryDelay` em `worker.go`); com os padrões, os 10 reenvios cobrem cerca de 6 minutos.
 
 **Constraints**:
 - Sem novos nomes de configuração (reutiliza `SqsPublishWorkers`, `SqsPublishMaxAttempts`, `SqsPublishDelayIntervalMs`, `ProcessingTTL`). Constantes internas nomeadas para tick e lote.
