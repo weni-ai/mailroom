@@ -51,6 +51,7 @@ Emitido antes de cada chamada ao SQS. Campos: `event`, `ticket_uuid`, `correlati
 ### `sent` (nível info)
 
 Campos: `event`, `result = "sent"`, `ticket_uuid`, `correlation_id`, `org_id`, `queue_url`, `attempt`, `sent_at`, `created_on`, `queued_on`, `created_to_sent_ms`, `queued_to_sent_ms`.
+Quando o instante de criação é desconhecido (tarefa enfileirada antes de ele ser registrado), `created_on` e `created_to_sent_ms` são omitidos; `queued_on` e `queued_to_sent_ms` continuam presentes.
 
 ### `slow_delivery` (nível error, vai ao Sentry; FR-017)
 

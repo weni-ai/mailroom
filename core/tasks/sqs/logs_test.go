@@ -172,3 +172,21 @@ func TestDeliveryInfoFallbacksForTasksWithoutMeta(t *testing.T) {
 	assert.Equal(t, 1, int(info.CreatedOn.Month()))
 	assert.True(t, first.Equal(info.FirstAttemptAt))
 }
+
+// a task queued before its creation time was recorded is still logged as sent, without a zero created_on or a
+// duration measured from the zero time
+func TestLogSentWithoutCreatedOn(t *testing.T) {
+	hook := captureLogs(t)
+
+	info := testInfo()
+	info.CreatedOn = time.Time{}
+	logSent(info, info.QueuedOn.Add(time.Second))
+
+	entries := eventsOf(hook, eventSent)
+	require.Len(t, entries, 1)
+	e := entries[0]
+	assert.Equal(t, logrus.InfoLevel, e.Level)
+	assert.Equal(t, int64(1000), e.Data[fieldQueuedToSentMs])
+	assert.NotContains(t, e.Data, fieldCreatedOn)
+	assert.NotContains(t, e.Data, fieldCreatedToSentMs)
+}

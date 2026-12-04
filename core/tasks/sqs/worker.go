@@ -125,6 +125,23 @@ func settleSuccess(rc redis.Conn, task *queue.Task, info deliveryInfo) {
 	}
 }
 
+// sqsPublishMaxRetryDelay caps the wait between two retries of the same message
+const sqsPublishMaxRetryDelay = time.Minute
+
+// retryDelay is how long to wait before the retry that follows the failed attempt `attempt` (1-based). The base delay
+// doubles with each failed attempt, up to sqsPublishMaxRetryDelay, so a longer SQS outage is still survived: with the
+// default base of 2 s and 10 resends the retries span about 6 minutes. A base already above the cap is used as is.
+func retryDelay(base time.Duration, attempt int) time.Duration {
+	delay := base
+	for i := 1; i < attempt && delay < sqsPublishMaxRetryDelay; i++ {
+		delay *= 2
+	}
+	if base < sqsPublishMaxRetryDelay && delay > sqsPublishMaxRetryDelay {
+		delay = sqsPublishMaxRetryDelay
+	}
+	return delay
+}
+
 // settleFailure stores the retry of a failed attempt, or gives the message up when no attempts are left
 func settleFailure(rt *runtime.Runtime, rc redis.Conn, task *queue.Task, p *PublishTask, info deliveryInfo, sendErr error, attemptedAt time.Time) {
 	if p.Attempt >= rt.Config.SqsPublishMaxAttempts {
@@ -139,7 +156,7 @@ func settleFailure(rt *runtime.Runtime, rc redis.Conn, task *queue.Task, p *Publ
 		return
 	}
 
-	delay := time.Duration(rt.Config.SqsPublishDelayIntervalMs) * time.Millisecond
+	delay := retryDelay(time.Duration(rt.Config.SqsPublishDelayIntervalMs)*time.Millisecond, p.Attempt+1)
 
 	next := *p
 	next.Attempt = p.Attempt + 1

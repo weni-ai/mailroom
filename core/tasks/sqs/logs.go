@@ -185,16 +185,19 @@ func logAttempt(d deliveryInfo, attemptedAt time.Time) {
 	logrus.WithFields(f).Info("sqs ticket send attempt")
 }
 
-// logSent records a successful send
+// logSent records a successful send. created_on and created_to_sent_ms are omitted when the creation time is unknown
+// (a task queued before it was recorded), instead of logging a zero time and a meaningless duration.
 func logSent(d deliveryInfo, sentAt time.Time) {
 	f := d.fields(eventSent)
 	f[fieldResult] = resultSent
 	f[fieldAttempt] = d.Attempt
 	f[fieldSentAt] = fmtTime(sentAt)
-	f[fieldCreatedOn] = fmtTime(d.CreatedOn)
 	f[fieldQueuedOn] = fmtTime(d.QueuedOn)
-	f[fieldCreatedToSentMs] = millis(sentAt.Sub(d.CreatedOn))
 	f[fieldQueuedToSentMs] = millis(sentAt.Sub(d.QueuedOn))
+	if !d.CreatedOn.IsZero() {
+		f[fieldCreatedOn] = fmtTime(d.CreatedOn)
+		f[fieldCreatedToSentMs] = millis(sentAt.Sub(d.CreatedOn))
+	}
 	logrus.WithFields(f).Info("sqs ticket message sent")
 }
 

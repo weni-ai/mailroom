@@ -516,3 +516,26 @@ func TestSqsPublishLogsNeverCarryPersonalData(t *testing.T) {
 	assert.NotEmpty(t, hook.AllEntries())
 	assertNoPersonalData(t, hook)
 }
+
+// the wait before a retry doubles with each failed attempt and never goes past the cap
+func TestRetryDelay(t *testing.T) {
+	base := 2 * time.Second
+
+	assert.Equal(t, 2*time.Second, retryDelay(base, 1))
+	assert.Equal(t, 4*time.Second, retryDelay(base, 2))
+	assert.Equal(t, 8*time.Second, retryDelay(base, 3))
+	assert.Equal(t, 32*time.Second, retryDelay(base, 5))
+	assert.Equal(t, sqsPublishMaxRetryDelay, retryDelay(base, 6))
+	assert.Equal(t, sqsPublishMaxRetryDelay, retryDelay(base, 1000))
+
+	// no delay stays no delay (tests use it), and a base above the cap is kept as configured
+	assert.Equal(t, time.Duration(0), retryDelay(0, 5))
+	assert.Equal(t, 90*time.Second, retryDelay(90*time.Second, 3))
+
+	// with the default configuration the 10 resends span about 6 minutes in total
+	var total time.Duration
+	for attempt := 1; attempt <= 10; attempt++ {
+		total += retryDelay(base, attempt)
+	}
+	assert.Equal(t, 362*time.Second, total)
+}
