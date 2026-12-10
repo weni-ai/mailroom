@@ -140,7 +140,7 @@ func setupMockTicketer(t *testing.T, db *sqlx.DB) *testdata.Ticketer {
 	VALUES ($1, $2, $3, 'mock', 'Mock Ticketer', '{}', NOW(), NOW(), TRUE, 1, 1)`,
 		9999, "550e8400-e29b-41d4-a716-446655440000", testdata.Org1.ID)
 
-	return &testdata.Ticketer{9999, "550e8400-e29b-41d4-a716-446655440000"}
+	return &testdata.Ticketer{ID: 9999, UUID: "550e8400-e29b-41d4-a716-446655440000"}
 }
 
 func createTestTicket(t *testing.T, db *sqlx.DB, mockTicketer *testdata.Ticketer) *models.Ticket {

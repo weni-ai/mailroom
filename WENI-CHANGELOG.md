@@ -1,3 +1,7 @@
+1.107.1
+----------
+ * chore: upgrade Go toolchain from 1.23 to 1.27
+
 1.107.0
 ----------
  * fix: ticket created messages published to SQS are no longer lost on a send failure, a restart or a crash. A failed send is stored in Redis as a retry that keeps its original place in the org queue and waits with an exponential backoff (MAILROOM_SQS_PUBLISH_DELAY_INTERVAL_MS doubled after each failure, capped at 1 minute), and a message taken by a worker that dies is recovered when its lease (MAILROOM_PROCESSING_TTL) expires, which can resend a message already delivered (delivery is at-least-once, the consumer deduplicates by ticket_uuid)
