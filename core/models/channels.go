@@ -31,6 +31,7 @@ type ChannelType string
 const (
 	ChannelTypeAndroid   = ChannelType("A")
 	ChannelTypeTelephony = ChannelType("TPH")
+	ChannelTypeWWC       = ChannelType("WWC")
 )
 
 // config key constants

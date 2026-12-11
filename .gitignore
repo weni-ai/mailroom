@@ -9,8 +9,6 @@ test-smtp
 dist
 .vscode
 .envrc
-docs/*
-docs
 
 .DS_Store
 _storage/

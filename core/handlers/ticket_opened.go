@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 
+	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/gocommon/uuids"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/flows/events"
 	"github.com/nyaruka/mailroom/core/hooks"
+	"github.com/nyaruka/mailroom/core/humansupport"
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/tasks/rabbitmq/publishers"
 	sqsPublishers "github.com/nyaruka/mailroom/core/tasks/sqs/publishers"
@@ -49,6 +51,19 @@ func handleTicketOpened(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, o
 		assigneeID = assignee.ID()
 	}
 
+	config := map[string]interface{}{
+		"contact-uuid":    scene.Contact().UUID(),
+		"contact-display": tickets.GetContactDisplay(oa.Env(), scene.Contact()),
+	}
+
+	// a wenichats ticket of a contact that talks through a WWC channel records the URN its human support milestones
+	// are addressed to, so both milestones use the same one
+	if ticketer.Type() == humansupport.TicketerTypeWenichats {
+		if urn := humansupport.SelectWWCURN(oa, scene.Contact().URNs().RawURNs()); urn != urns.NilURN {
+			config[humansupport.TicketConfigURN] = string(urn)
+		}
+	}
+
 	ticket := models.NewTicket(
 		event.Ticket.UUID,
 		oa.OrgID(),
@@ -58,14 +73,12 @@ func handleTicketOpened(ctx context.Context, rt *runtime.Runtime, tx *sqlx.Tx, o
 		topicID,
 		event.Ticket.Body,
 		assigneeID,
-		map[string]interface{}{
-			"contact-uuid":    scene.Contact().UUID(),
-			"contact-display": tickets.GetContactDisplay(oa.Env(), scene.Contact()),
-		},
+		config,
 	)
 
 	scene.AppendToEventPreCommitHook(hooks.InsertTicketsHook, ticket)
 	scene.AppendToEventPostCommitHook(hooks.SendTicketsHistoryHook, ticket)
+	scene.AppendToEventPostCommitHook(hooks.EmitHumanSupportStartedHook, ticket)
 
 	publishers.PublishTicketCreated(rt, oa.OrgID(), publishers.TicketRMQMessage{
 		UUID:         ticket.UUID(),

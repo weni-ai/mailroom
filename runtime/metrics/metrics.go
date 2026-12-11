@@ -113,6 +113,37 @@ var contactEventLatency = promauto.NewSummaryVec(prometheus.SummaryOpts{
 	Objectives: summaryObjectives,
 }, []string{"orgId", "event_type"})
 
+var humanSupportActionTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "mr_human_support_action_total",
+	Help: "The number of human support actions (typing_indicator, human_support_event, message_status) by action and outcome (queued, pending, failed, skipped, degraded_author)",
+}, []string{"action", "outcome"})
+
+var humanSupportEnqueueElapsed = promauto.NewSummaryVec(prometheus.SummaryOpts{
+	Name:       "mr_human_support_enqueue_elapsed",
+	Help:       "The time in seconds it took to queue a human support action to courier",
+	Objectives: summaryObjectives,
+}, []string{"action"})
+
+var humanSupportPendingSize = promauto.NewGauge(prometheus.GaugeOpts{
+	Name: "mr_human_support_pending_size",
+	Help: "The number of human support milestones (started/ended) waiting to be queued again, updated by the pending job",
+})
+
+// IncHumanSupportAction counts a human support action with the given outcome. Labels never carry contact or URN data.
+func IncHumanSupportAction(action, outcome string) {
+	humanSupportActionTotal.WithLabelValues(action, outcome).Inc()
+}
+
+// ObserveHumanSupportEnqueueElapsed records how long (in seconds) queueing a human support action to courier took
+func ObserveHumanSupportEnqueueElapsed(action string, elapsed float64) {
+	humanSupportEnqueueElapsed.WithLabelValues(action).Observe(elapsed)
+}
+
+// SetHumanSupportPendingSize sets the number of pending human support milestones
+func SetHumanSupportPendingSize(size int) {
+	humanSupportPendingSize.Set(float64(size))
+}
+
 func SetAvailableWorkers(workerQueue string, count int) {
 	availableWorkers.WithLabelValues(workerQueue).Set(float64(count))
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/nyaruka/librato"
 	"github.com/nyaruka/mailroom"
 	"github.com/nyaruka/mailroom/core/goflow"
+	"github.com/nyaruka/mailroom/core/humansupport"
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/presign"
 	"github.com/nyaruka/mailroom/core/queue"
@@ -589,8 +590,19 @@ func handleMsgEvent(ctx context.Context, rt *runtime.Runtime, event *MsgEvent) e
 	if err != nil {
 		return errors.Wrapf(err, "unable to look up open tickets for contact")
 	}
+	forwardedToHumanSupport := false
 	for _, ticket := range tickets {
-		ticket.ForwardIncoming(ctx, rt, oa, event.MsgUUID, event.Text, event.Attachments, event.Metadata, event.MsgExternalID)
+		// as always, a failed forward doesn't stop the message from being handled
+		fwdErr := ticket.ForwardIncoming(ctx, rt, oa, event.MsgUUID, event.Text, event.Attachments, event.Metadata, event.MsgExternalID)
+		if fwdErr == nil && channel.Type() == models.ChannelTypeWWC && humansupport.InScopeTicketer(oa, ticket) {
+			forwardedToHumanSupport = true
+		}
+	}
+
+	// the shopper message reached a human support ticket: tell the shopper it was delivered. It is one status per
+	// message, no matter how many tickets got it, and a failure here only gets logged by the emitter.
+	if forwardedToHumanSupport {
+		_ = humansupport.EmitDelivered(ctx, rt, oa, channel, modelContact.ID(), event.URN, event.URNID, string(event.MsgExternalID))
 	}
 
 	// find any matching triggers

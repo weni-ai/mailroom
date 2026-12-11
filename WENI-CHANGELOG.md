@@ -1,3 +1,7 @@
+1.108.0
+----------
+ * feat: make human support visible in the Shopping Assistant. For Weni Chats tickets of contacts on a WWC channel, Mailroom now queues to Courier the start and end of the human support, `delivered` and `read` status of the shopper messages, the agent first name and a pseudonymous id in the replies, and the typing indicator of the agent. Nothing is saved as a message. The pseudonymous id needs MAILROOM_HUMAN_SUPPORT_AUTHOR_SECRET; without it the agent is shown without name
+
 1.107.0
 ----------
  * fix: ticket created messages published to SQS are no longer lost on a send failure, a restart or a crash. A failed send is stored in Redis as a retry that keeps its original place in the org queue and waits with an exponential backoff (MAILROOM_SQS_PUBLISH_DELAY_INTERVAL_MS doubled after each failure, capped at 1 minute), and a message taken by a worker that dies is recovered when its lease (MAILROOM_PROCESSING_TTL) expires, which can resend a message already delivered (delivery is at-least-once, the consumer deduplicates by ticket_uuid)
