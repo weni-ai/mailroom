@@ -156,8 +156,8 @@ func (s *Server) WrapHandler(handler Handler) http.HandlerFunc {
 // Start starts our web server, listening for new requests
 func (s *Server) Start() {
 	// start serving HTTP
+	s.wg.Add(1)
 	go func() {
-		s.wg.Add(1)
 		defer s.wg.Done()
 
 		err := s.httpServer.ListenAndServe()

@@ -1,4 +1,4 @@
-FROM golang:1.23-alpine3.20 AS builder
+FROM golang:1.27-alpine3.23 AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod/ \
     go install -v ./cmd/...
 
-FROM alpine:3.20
+FROM alpine:3.23
 
 RUN apk add --no-cache tzdata
 

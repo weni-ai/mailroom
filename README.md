@@ -39,7 +39,7 @@ container orchestration environment.
 
 Prerequisites:
 
-- Go `1.23` or newer
+- Go `1.27` or newer
 - PostgreSQL (for the RapidPro database)
 - Redis
 - ElasticSearch (optional, for search indexing)

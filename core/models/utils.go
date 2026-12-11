@@ -3,7 +3,6 @@ package models
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -33,7 +32,7 @@ func Exec(ctx context.Context, label string, tx Queryer, sql string, args ...int
 	start := time.Now()
 	res, err := tx.ExecContext(ctx, sql, args...)
 	if err != nil {
-		return errors.Wrapf(err, fmt.Sprintf("error %s", label))
+		return errors.Wrapf(err, "error %s", label)
 	}
 	rows, _ := res.RowsAffected()
 	if rows > 0 {
