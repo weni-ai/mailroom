@@ -137,7 +137,7 @@ type Config struct {
 	SqsEndpoint               string `help:"SQS endpoint URL (optional, for LocalStack or custom endpoints)"`
 	SqsPublishWorkers         int    `help:"the number of go routines that will be used to publish to SQS asynchronously"`
 	SqsPublishMaxAttempts     int    `help:"max attempts for async SQS publish tasks"`
-	SqsPublishDelayIntervalMs int    `help:"fixed delay in ms between async SQS publish retries"`
+	SqsPublishDelayIntervalMs int    `help:"base delay in ms between async SQS publish retries, doubled after each failed attempt up to 1 minute"`
 	SqsTicketsQueueURL        string `help:"SQS queue URL for ticket messages"`
 
 	ProcessingTTL int `help:"base processing task TTL in seconds"`
