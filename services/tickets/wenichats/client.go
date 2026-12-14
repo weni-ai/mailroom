@@ -1,6 +1,7 @@
 package wenichats
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -45,7 +46,10 @@ type errorResponse struct {
 }
 
 func (c *baseClient) request(method, url string, params *url.Values, payload, response interface{}) (*httpx.Trace, error) {
+	return c.requestContext(context.Background(), method, url, params, payload, response)
+}
 
+func (c *baseClient) requestContext(ctx context.Context, method, url string, params *url.Values, payload, response interface{}) (*httpx.Trace, error) {
 	pjson, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -55,6 +59,7 @@ func (c *baseClient) request(method, url string, params *url.Values, payload, re
 	if err != nil {
 		return nil, err
 	}
+	req = req.WithContext(ctx)
 	req.Header.Add("Content-Type", "application/json")
 	if c.authToken != "" {
 		req.Header.Add("Authorization", "Bearer "+c.authToken)

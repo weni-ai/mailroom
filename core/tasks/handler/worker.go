@@ -152,6 +152,14 @@ func handleContactEvent(ctx context.Context, rt *runtime.Runtime, task *queue.Ta
 			}
 			err = handleMsgEvent(ctx, rt, msg)
 
+		case SellerMsgEventType:
+			evt := &SellerMsgEvent{}
+			err = json.Unmarshal(contactEvent.Task, evt)
+			if err != nil {
+				return errors.Wrapf(err, "error unmarshalling seller msg event: %s", event)
+			}
+			err = handleSellerMsgEvent(ctx, rt, task.OrgID, task.QueuedOn, evt)
+
 		case TicketClosedEventType:
 			evt := &models.TicketEvent{}
 			err = json.Unmarshal(contactEvent.Task, evt)
@@ -702,8 +710,23 @@ func handleBrainRouting(
 	channel *models.Channel,
 	topupID models.TopupID,
 ) error {
+	waiting, err := models.HasUnresolvedSellerRoom(ctx, rt.DB, event.ChannelID, event.ContactID)
+	if err != nil {
+		return err
+	}
+	if waiting {
+		logrus.WithFields(logrus.Fields{
+			"org_id":     oa.OrgID(),
+			"contact_id": event.ContactID,
+			"channel_id": event.ChannelID,
+			"msg_id":     event.MsgID,
+			"task_type":  SellerMsgEventType,
+		}).Info("seller room pending, skipping brain")
+		return nil
+	}
+
 	var projectUUID uuids.UUID
-	err := rt.ReadonlyDB.GetContext(ctx, &projectUUID, `SELECT project_uuid FROM internal_project WHERE org_ptr_id = $1;`, oa.OrgID())
+	err = rt.ReadonlyDB.GetContext(ctx, &projectUUID, `SELECT project_uuid FROM internal_project WHERE org_ptr_id = $1;`, oa.OrgID())
 	if err != nil && err != sql.ErrNoRows {
 		return errors.Wrapf(err, "error when searching for project uuid with org id %d", oa.OrgID())
 	}
@@ -975,6 +998,12 @@ func handleTicketEvent(ctx context.Context, rt *runtime.Runtime, event *models.T
 	}
 
 	modelContact := contacts[0]
+
+	if event.EventType() == models.TicketEventTypeClosed && modelTicket.Config(models.SellerAttendanceConfigKey) == models.SellerAttendanceOrigin {
+		if err := recordSellerHandover(ctx, rt, modelTicket, modelContact); err != nil {
+			return err
+		}
+	}
 
 	// build our flow contact
 	contact, err := modelContact.FlowContact(oa)

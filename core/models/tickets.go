@@ -123,6 +123,8 @@ func (t *Ticket) TopicID() TopicID          { return t.t.TopicID }
 func (t *Ticket) Body() string              { return t.t.Body }
 func (t *Ticket) AssigneeID() UserID        { return t.t.AssigneeID }
 func (t *Ticket) LastActivityOn() time.Time { return t.t.LastActivityOn }
+func (t *Ticket) OpenedOn() time.Time       { return t.t.OpenedOn }
+func (t *Ticket) ClosedOn() *time.Time      { return t.t.ClosedOn }
 func (t *Ticket) Config(key string) string {
 	return t.t.Config.GetString(key, "")
 }
@@ -206,6 +208,59 @@ WHERE
 // LoadOpenTicketsForContact looks up the open tickets for the passed in contact
 func LoadOpenTicketsForContact(ctx context.Context, db Queryer, contact *Contact) ([]*Ticket, error) {
 	return loadTickets(ctx, db, selectOpenTicketsSQL, contact.ID())
+}
+
+const (
+	// SellerAttendanceConfigKey marks a ticket this handler opened or forwarded a seller echo into.
+	SellerAttendanceConfigKey = "seller_attendance"
+	// SellerAttendanceOrigin is the msgs_msg metadata origin Courier stores for a WhatsApp Business app echo.
+	SellerAttendanceOrigin = "whatsapp_business_app"
+)
+
+// ErrLiveDeskBadRequest is a 4xx from Live Desk, other than 429. The caller does not retry it.
+var ErrLiveDeskBadRequest = errors.New("live desk rejected the request")
+
+const selectOpenSellerAttendanceSQL = `
+SELECT
+  t.id AS id,
+  t.uuid AS uuid,
+  t.org_id AS org_id,
+  t.contact_id AS contact_id,
+  t.ticketer_id AS ticketer_id,
+  t.external_id AS external_id,
+  t.status AS status,
+  t.topic_id AS topic_id,
+  t.body AS body,
+  t.assignee_id AS assignee_id,
+  t.config AS config,
+  t.opened_on AS opened_on,
+  t.modified_on AS modified_on,
+  t.closed_on AS closed_on,
+  t.last_activity_on AS last_activity_on
+FROM
+  tickets_ticket t
+WHERE
+  t.status = 'O' AND
+  t.config->>'seller_attendance' = $1
+ORDER BY
+  t.last_activity_on ASC
+`
+
+// LoadOpenSellerAttendances loads open tickets marked as a WhatsApp Business app attendance.
+func LoadOpenSellerAttendances(ctx context.Context, db Queryer) ([]*Ticket, error) {
+	return loadTickets(ctx, db, selectOpenSellerAttendanceSQL, SellerAttendanceOrigin)
+}
+
+// MarkSellerAttendance sets the seller attendance marker when it is not already set.
+func MarkSellerAttendance(ctx context.Context, db Queryer, ticket *Ticket) error {
+	if ticket.Config(SellerAttendanceConfigKey) == SellerAttendanceOrigin {
+		return nil
+	}
+	return Exec(ctx, "mark seller attendance", db, `
+		UPDATE tickets_ticket
+		SET config = COALESCE(config::jsonb, '{}'::jsonb) || jsonb_build_object($2::text, $3::text)
+		WHERE id = $1
+	`, ticket.ID(), SellerAttendanceConfigKey, SellerAttendanceOrigin)
 }
 
 const selectOpenTicketsForTicketerSQL = `
@@ -871,6 +926,14 @@ type TicketService interface {
 	Close([]*Ticket, flows.HTTPLogCallback) error
 	Reopen([]*Ticket, flows.HTTPLogCallback) error
 	SendHistory(*Ticket, ContactID, []*FlowRun, flows.HTTPLogCallback) error
+}
+
+// SellerRoomService is the Live Desk surface for a WhatsApp Business app echo.
+// The handler type-asserts the ticketer service to this so it does not import the wenichats package.
+type SellerRoomService interface {
+	OpenSellerRoom(ctx context.Context, oa *OrgAssets, contact *Contact, topic *Topic, ticketUUID flows.TicketUUID, contactURN string, logHTTP flows.HTTPLogCallback) (string, error)
+	RecordSellerEcho(ctx context.Context, roomUUID string, text string, attachments []utils.Attachment, metadata json.RawMessage, externalID null.String, createdOn time.Time, logHTTP flows.HTTPLogCallback) error
+	SectorInactivity(ctx context.Context, sectorUUID string) (enabled bool, wait time.Duration, err error)
 }
 
 // TicketServiceFunc is a func which creates a ticket service
