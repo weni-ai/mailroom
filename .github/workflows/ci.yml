@@ -67,6 +67,8 @@ jobs:
         psql -h localhost -U postgres --no-password -c "CREATE USER mailroom_test PASSWORD 'temba';"
         psql -h localhost -U postgres --no-password -c "ALTER ROLE mailroom_test WITH SUPERUSER;"
         psql -h localhost -U postgres --no-password -c "CREATE DATABASE mailroom_test;"
+        # restore the base test data so that tests which run before any testsuite.Reset call see the expected schema and data
+        pg_restore -h localhost -d mailroom_test -U mailroom_test ./mailroom_test.dump
 
     - name: Install Go
       uses: actions/setup-go@v6
