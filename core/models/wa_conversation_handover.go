@@ -154,7 +154,7 @@ ORDER BY id ASC
 // LoadAttendanceMessages loads visible-candidate messages for a contact in [from, to], oldest first.
 func LoadAttendanceMessages(ctx context.Context, db Queryer, contactID ContactID, from, to time.Time) ([]*AttendanceMessage, error) {
 	rows, err := db.QueryxContext(ctx, selectAttendanceMessagesSQL, contactID, from, to)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil {
 		return nil, errors.Wrap(err, "error querying attendance messages")
 	}
 	defer rows.Close()

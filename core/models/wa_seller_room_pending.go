@@ -64,7 +64,7 @@ ORDER BY id ASC
 // ListUnresolvedSellerRooms returns every gap the cron still has to finish.
 func ListUnresolvedSellerRooms(ctx context.Context, db Queryer) ([]*SellerRoomPending, error) {
 	rows, err := db.QueryxContext(ctx, listUnresolvedSellerRoomsSQL)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil {
 		return nil, errors.Wrap(err, "error listing pending seller rooms")
 	}
 	defer rows.Close()
