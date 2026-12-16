@@ -1,3 +1,7 @@
+1.108.0
+----------
+ * feat: consume seller_msg_event and handle WhatsApp Business app echoes
+
 1.107.1
 ----------
  * chore: upgrade Go toolchain from 1.23 to 1.27

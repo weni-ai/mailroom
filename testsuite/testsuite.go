@@ -136,6 +136,27 @@ func resetDB() {
 	}
 
 	mustExec("pg_restore", "-h", "localhost", "-d", "mailroom_test", "-U", "mailroom_test", path.Join(dir, "./mailroom_test.dump"))
+
+	// RapidPro owns this table. The dump does not have it until that migration ships,
+	// so the test database creates it after restore. Production Mailroom does not migrate it.
+	db.MustExec(`
+		CREATE TABLE IF NOT EXISTS wa_seller_room_pending (
+			id BIGSERIAL PRIMARY KEY,
+			org_id INT NOT NULL,
+			channel_id INT NOT NULL,
+			contact_id INT NOT NULL,
+			ticketer_id INT NOT NULL,
+			room_uuid TEXT,
+			occurred_on TIMESTAMPTZ NOT NULL,
+			resolved_on TIMESTAMPTZ,
+			created_on TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+		CREATE UNIQUE INDEX IF NOT EXISTS uq_wa_seller_room_pending
+			ON wa_seller_room_pending (channel_id, contact_id) WHERE resolved_on IS NULL;
+		CREATE INDEX IF NOT EXISTS tickets_ticket_seller_attendance
+			ON tickets_ticket (last_activity_on)
+			WHERE status = 'O' AND config->>'seller_attendance' = 'whatsapp_business_app';
+	`)
 }
 
 // resets our redis database
