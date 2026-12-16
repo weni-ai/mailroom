@@ -113,6 +113,11 @@ var contactEventLatency = promauto.NewSummaryVec(prometheus.SummaryOpts{
 	Objectives: summaryObjectives,
 }, []string{"orgId", "event_type"})
 
+var expansionOptOutTagged = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "mr_expansion_opt_out_tagged_total",
+	Help: "The number of inbound messages routed to Nexus that were tagged with the opt_out expansion signal",
+}, []string{"orgId"})
+
 func SetAvailableWorkers(workerQueue string, count int) {
 	availableWorkers.WithLabelValues(workerQueue).Set(float64(count))
 }
@@ -190,4 +195,11 @@ func ObserveContactEventLatency(orgId models.OrgID, eventType string, elapsed fl
 		contactEventLatency.WithLabelValues(orgIdToString(orgId), eventType).Observe(elapsed)
 	}
 	contactEventLatency.WithLabelValues(globalLabel, eventType).Observe(elapsed)
+}
+
+func IncExpansionOptOutTagged(orgId models.OrgID) {
+	if _, ok := orgsToMonitor[orgId]; ok {
+		expansionOptOutTagged.WithLabelValues(orgIdToString(orgId)).Inc()
+	}
+	expansionOptOutTagged.WithLabelValues(globalLabel).Inc()
 }
