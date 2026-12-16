@@ -1,6 +1,6 @@
-Unreleased
+1.108.0
 ----------
- * feat: consume seller_msg_event. A WhatsApp Business app echo opens or reuses the Live Desk room on the default topic queue, records the message as incoming with no author and no channel send, and does not call the brain. While Live Desk is down the contact is not routed to the brain, and the room opens with the messages from the gap once Live Desk answers. These attendances close after the sector inactivity time, and closing writes one pending handover the next shopper message consumes
+ * feat: consume seller_msg_event and handle WhatsApp Business app echoes
 
 1.107.1
 ----------
