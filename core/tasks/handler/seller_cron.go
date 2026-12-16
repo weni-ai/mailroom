@@ -85,6 +85,23 @@ func completeSellerGap(ctx context.Context, rt *runtime.Runtime, gap *models.Sel
 	occurred := gap.OccurredOn.UTC().Truncate(time.Microsecond)
 	roomUUID := string(gap.RoomUUID)
 	if roomUUID == "" {
+		open, err := models.LoadOpenTicketsForContact(ctx, rt.DB, contacts[0])
+		if err != nil {
+			return err
+		}
+		for _, ticket := range open {
+			if ticket.TicketerID() == ticketer.ID() && ticket.ExternalID() != "" {
+				roomUUID = string(ticket.ExternalID())
+				break
+			}
+		}
+		if roomUUID != "" {
+			if _, err := models.UpsertSellerRoom(ctx, rt.DB, gap.OrgID, gap.ChannelID, gap.ContactID, ticketer.ID(), roomUUID, occurred); err != nil {
+				return err
+			}
+		}
+	}
+	if roomUUID == "" {
 		ticketUUID := sellerTicketUUID(gap.ChannelID, gap.ContactID, occurred)
 		roomUUID, err = desk.OpenSellerRoom(ctx, oa, contacts[0], topic, ticketUUID, "", logger.Ticketer(ticketer))
 		if err != nil {

@@ -111,7 +111,7 @@ func forwardSellerEcho(ctx context.Context, rt *runtime.Runtime, oa *models.OrgA
 			sellerLog(event, queuedOn, string(ticket.UUID())).WithError(insertErr).Error("error writing live desk http log")
 		}
 		if err != nil {
-			return sellerCallResult(ctx, rt, event, queuedOn, string(ticket.UUID()), ticketer.ID(), err)
+			return sellerCallResult(ctx, rt, event, queuedOn, string(ticket.UUID()), ticketer.ID(), string(ticket.ExternalID()), err)
 		}
 		if err := models.MarkSellerAttendance(ctx, rt.DB, ticket); err != nil {
 			return err
@@ -183,7 +183,7 @@ func openSellerAttendance(ctx context.Context, rt *runtime.Runtime, oa *models.O
 		postErr = desk.RecordSellerEcho(ctx, roomUUID, event.Text, event.Attachments, event.Metadata, event.MsgExternalID, event.OccurredOn, logger.Ticketer(ticketer))
 	}
 	if postErr != nil {
-		return sellerCallResult(ctx, rt, event, queuedOn, string(ticket.UUID()), ticketer.ID(), postErr)
+		return sellerCallResult(ctx, rt, event, queuedOn, string(ticket.UUID()), ticketer.ID(), roomUUID, postErr)
 	}
 	if err := models.UpdateTicketLastActivity(ctx, rt.DB, []*models.Ticket{ticket}); err != nil {
 		return errors.Wrap(err, "error updating ticket last activity")
@@ -197,7 +197,9 @@ func openSellerAttendance(ctx context.Context, rt *runtime.Runtime, oa *models.O
 
 // sellerCallResult stores a gap and returns nil for a retriable Live Desk failure.
 // A 4xx is logged and not retried. A failure to store the gap is returned so the contact queue can retry it.
-func sellerCallResult(ctx context.Context, rt *runtime.Runtime, event *SellerMsgEvent, queuedOn time.Time, ticketUUID string, ticketerID models.TicketerID, callErr error) error {
+// roomUUID is the Live Desk room already tied to this contact, if any. An empty value means
+// the cron still has to CreateRoom. Seeding the existing ticket room avoids opening a second one.
+func sellerCallResult(ctx context.Context, rt *runtime.Runtime, event *SellerMsgEvent, queuedOn time.Time, ticketUUID string, ticketerID models.TicketerID, roomUUID string, callErr error) error {
 	log := sellerLog(event, queuedOn, ticketUUID).WithError(callErr)
 	if errors.Cause(callErr) == models.ErrLiveDeskBadRequest {
 		gap, lookupErr := models.LookupUnresolvedSellerRoom(ctx, rt.DB, event.ChannelID, event.ContactID)
@@ -212,7 +214,7 @@ func sellerCallResult(ctx context.Context, rt *runtime.Runtime, event *SellerMsg
 		log.Error("live desk rejected seller echo")
 		return nil
 	}
-	if _, err := models.UpsertSellerRoom(ctx, rt.DB, event.OrgID, event.ChannelID, event.ContactID, ticketerID, "", event.OccurredOn); err != nil {
+	if _, err := models.UpsertSellerRoom(ctx, rt.DB, event.OrgID, event.ChannelID, event.ContactID, ticketerID, roomUUID, event.OccurredOn); err != nil {
 		return err
 	}
 	log.Error("live desk seller echo failed")

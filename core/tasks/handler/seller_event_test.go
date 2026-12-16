@@ -192,6 +192,44 @@ func TestSellerMsgEventLiveDeskDownSkipsBrainAndOpensOnRecovery(t *testing.T) {
 	testsuite.AssertQuery(t, db, `SELECT count(*) FROM wa_seller_room_pending WHERE channel_id = $1 AND contact_id = $2 AND resolved_on IS NULL`, channel.ID, contact.ID).Returns(0)
 }
 
+func TestSellerMsgEventOpenTicketLiveDeskDownReusesRoom(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	contact, channel, urn, urnID := insertSellerContact(t, db, "Seller Open Down")
+	enableLiveDesk(t, db)
+	prepareBrain(t, db)
+	existing := testdata.InsertOpenTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-existing", nil)
+	desk, routerHits := stubLiveDesk(t, rt, http.StatusServiceUnavailable, true)
+	defer desk.Close()
+
+	msgID := insertSellerEcho(t, db, channel, contact, "while ticket open", "echo-open-down", nil)
+	handleSeller(t, ctx, rt, rc, sellerEvent(contact, channel, urn, urnID, msgID, "while ticket open", "echo-open-down"))
+
+	assert.Equal(t, 0, routerHits())
+	assert.Equal(t, 0, desk.rooms)
+	testsuite.AssertQuery(t, db, `
+		SELECT count(*) FROM wa_seller_room_pending
+		WHERE channel_id = $1 AND contact_id = $2 AND resolved_on IS NULL AND room_uuid = $3`,
+		channel.ID, contact.ID, "room-existing").Returns(1)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM tickets_ticket WHERE contact_id = $1 AND status = 'O'`, contact.ID).Returns(1)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM tickets_ticket WHERE id = $1 AND external_id = $2`, existing.ID, "room-existing").Returns(1)
+
+	desk.status = http.StatusOK
+	require.NoError(t, handler.RunSellerAttendance(ctx, rt))
+
+	assert.Equal(t, 0, routerHits())
+	assert.Equal(t, 0, desk.rooms)
+	require.NotEmpty(t, desk.msgs)
+	assert.Equal(t, "echo-open-down", desk.msgs[0]["external_id"])
+	assert.Equal(t, "room-existing", desk.msgs[0]["room"])
+	assertOpenSellerTicket(t, db, contact, 1)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM tickets_ticket WHERE contact_id = $1 AND status = 'O'`, contact.ID).Returns(1)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM wa_seller_room_pending WHERE channel_id = $1 AND contact_id = $2 AND resolved_on IS NULL`, channel.ID, contact.ID).Returns(0)
+}
+
 func TestSellerMsgEventLiveDeskBadRequest(t *testing.T) {
 	ctx, rt, db, rp := testsuite.Get()
 	rc := rp.Get()
