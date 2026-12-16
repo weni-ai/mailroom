@@ -167,6 +167,9 @@ func LoadAttendanceMessages(ctx context.Context, db Queryer, contactID ContactID
 		}
 		msgs = append(msgs, msg)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "error iterating attendance messages")
+	}
 	return msgs, nil
 }
 

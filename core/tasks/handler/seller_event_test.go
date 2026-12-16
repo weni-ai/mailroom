@@ -427,8 +427,8 @@ func stubLiveDesk(t *testing.T, rt *runtime.Runtime, status int, countRouter boo
 	router := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if countRouter {
-			routerHits++
 			desk.mu.Lock()
+			routerHits++
 			desk.routerBody = string(body)
 			desk.mu.Unlock()
 		}
@@ -442,7 +442,11 @@ func stubLiveDesk(t *testing.T, rt *runtime.Runtime, status int, countRouter boo
 	wenichats.SetDB(rt.DB)
 	wenichats.SetRedis(rt.RP)
 	t.Cleanup(desk.Close)
-	return desk, func() int { return routerHits }
+	return desk, func() int {
+		desk.mu.Lock()
+		defer desk.mu.Unlock()
+		return routerHits
+	}
 }
 
 func enableLiveDesk(t *testing.T, db *sqlx.DB) {

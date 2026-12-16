@@ -77,6 +77,9 @@ func ListUnresolvedSellerRooms(ctx context.Context, db Queryer) ([]*SellerRoomPe
 		}
 		pending = append(pending, row)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "error iterating pending seller rooms")
+	}
 	return pending, nil
 }
 
