@@ -114,6 +114,8 @@ type Config struct {
 	RouterBaseURL   string `help:"router base url"`
 	RouterAuthToken string `help:"router authorization token"`
 
+	ExpansionOptOutPhrases string `help:"comma separated list of phrases that mark an inbound message routed to Nexus as a request to leave (opt_out expansion signal); empty disables detection"`
+
 	WhatsappSystemUserToken string `help:"WhatsApp system user token"`
 	MetaWebhookURL          string `help:"Meta webhook URL"`
 
@@ -215,6 +217,8 @@ func NewDefaultConfig() *Config {
 		SentenxBaseURL:  "https://sentenx.weni.ai",
 		RouterBaseURL:   "https://nexus.stg.cloud.weni.ai",
 		RouterAuthToken: "",
+
+		ExpansionOptOutPhrases: "sair,parar,pare,stop,parar promoções,parar promocoes,não quero receber,nao quero receber,descadastrar,detener promociones,no quiero recibir,baja,stop promotions,unsubscribe",
 
 		WhatsappSystemUserToken: "",
 		MetaWebhookURL:          "https://graph.facebook.com/v21.0",

@@ -739,7 +739,25 @@ func handleBrainRouting(
 		return err
 	}
 
-	if err = requestToRouter(event, rt.Config, contact, projectUUID, channel, routerText); err != nil {
+	// only the copy sent to the router carries the opt_out signal; event keeps courier's metadata
+	routed := event
+	if isOptOutRequest(event.Text, event.Metadata, rt.Config.ExpansionOptOutPhrases) {
+		merged, err := withExpansionSignal(event.Metadata, expansionSignalOptOut)
+		if err != nil {
+			logrus.WithFields(logrus.Fields{
+				"org_id":       event.OrgID,
+				"msg_uuid":     event.MsgUUID,
+				"channel_uuid": channel.UUID(),
+			}).WithError(err).Warn("unable to add opt_out expansion signal")
+		} else {
+			tagged := *event
+			tagged.Metadata = merged
+			routed = &tagged
+			metrics.IncExpansionOptOutTagged(event.OrgID)
+		}
+	}
+
+	if err = requestToRouter(routed, rt.Config, contact, projectUUID, channel, routerText); err != nil {
 		return errors.Wrap(err, "unable to send message to router")
 	}
 

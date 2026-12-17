@@ -1,3 +1,8 @@
+1.109.0
+----------
+ * feat: tag inbound messages routed to Nexus as a request to leave. When the whole text or the WhatsApp button payload matches a phrase in the new MAILROOM_EXPANSION_OPT_OUT_PHRASES (comma separated, empty disables detection), "opt_out" is appended to metadata.expansion_signals in the POST /messages body (metadata and msg_event.metadata). Other expansion_signals tokens from courier are forwarded unchanged, and msgs_msg.metadata is not rewritten
+ * feat: add the mr_expansion_opt_out_tagged_total Prometheus counter
+
 1.108.0
 ----------
  * feat: consume seller_msg_event and handle WhatsApp Business app echoes

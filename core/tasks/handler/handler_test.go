@@ -1,14 +1,18 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/gomodule/redigo/redis"
+	"github.com/jmoiron/sqlx"
 	"github.com/nyaruka/gocommon/httpx"
 	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/gocommon/uuids"
@@ -19,8 +23,10 @@ import (
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/queue"
 	"github.com/nyaruka/mailroom/core/tasks/handler"
+	"github.com/nyaruka/mailroom/runtime"
 	"github.com/nyaruka/mailroom/testsuite"
 	"github.com/nyaruka/mailroom/testsuite/testdata"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -690,6 +696,328 @@ func TestBrainOnDisableAIResponseHandlesAsInbox(t *testing.T) {
 	case body := <-reqCh:
 		t.Fatalf("expected router not to be called, got body: %s", string(body))
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// brainRouterFixture is a BrainOn org with a TW channel and a stub router that records every
+// request body. Each newMsg call creates its own contact, so an event requeued in one case is
+// never popped by another.
+type brainRouterFixture struct {
+	db      *sqlx.DB
+	channel *testdata.Channel
+	urnSeq  int
+
+	mu     sync.Mutex
+	status int
+	bodies [][]byte
+}
+
+type brainRouterMsg struct {
+	channel *testdata.Channel
+	contact *testdata.Contact
+	urn     urns.URN
+	urnID   models.URNID
+	msg     *flows.MsgIn
+}
+
+// routerMessagesBody holds the parts of the router POST /messages body these tests check.
+type routerMessagesBody struct {
+	Metadata json.RawMessage `json:"metadata"`
+	MsgEvent struct {
+		Metadata json.RawMessage `json:"metadata"`
+	} `json:"msg_event"`
+}
+
+func newBrainRouterFixture(t *testing.T, rt *runtime.Runtime, db *sqlx.DB) *brainRouterFixture {
+	db.MustExec(`CREATE TABLE IF NOT EXISTS internal_project (
+		id SERIAL PRIMARY KEY,
+		project_uuid UUID NOT NULL,
+		org_ptr_id INTEGER NOT NULL
+	)`)
+	db.MustExec(`INSERT INTO internal_project (project_uuid, org_ptr_id) VALUES ($1, $2)`, uuids.New(), testdata.Org1.ID)
+	db.MustExec(`UPDATE orgs_org SET brain_on = TRUE WHERE id = $1`, testdata.Org1.ID)
+
+	f := &brainRouterFixture{
+		db:      db,
+		channel: testdata.InsertChannel(db, testdata.Org1, "TW", "Brain Channel", []string{"tel"}, "SR", map[string]interface{}{}),
+		status:  http.StatusOK,
+	}
+	models.FlushCache()
+
+	// Earlier tests in this package install httpx.MockRequestor; reset so the router POST
+	// reaches the local test server instead of panicking on an unmocked URL.
+	httpx.SetRequestor(httpx.DefaultRequestor)
+	t.Cleanup(func() { httpx.SetRequestor(httpx.DefaultRequestor) })
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.bodies = append(f.bodies, body)
+		status := f.status
+		f.mu.Unlock()
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(server.Close)
+
+	rt.Config.RouterBaseURL = server.URL
+	rt.Config.RouterAuthToken = "router-token"
+	return f
+}
+
+func (f *brainRouterFixture) setStatus(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status = status
+}
+
+func (f *brainRouterFixture) newMsg(text string) *brainRouterMsg {
+	f.urnSeq++
+	contact := testdata.InsertContact(f.db, testdata.Org1, flows.ContactUUID(uuids.New()), "Brain Contact", envs.Language(`eng`))
+	urn := urns.URN(fmt.Sprintf("tel:+25079900%04d", f.urnSeq))
+	urnID := testdata.InsertContactURN(f.db, testdata.Org1, contact, urn, 1000)
+	msg := testdata.InsertIncomingMsg(f.db, testdata.Org1, f.channel, contact, text, models.MsgStatusPending)
+	return &brainRouterMsg{channel: f.channel, contact: contact, urn: urn, urnID: urnID, msg: msg}
+}
+
+// takeBody requires that the router received exactly one request since the last call and
+// returns its decoded body.
+func (f *brainRouterFixture) takeBody(t *testing.T) routerMessagesBody {
+	f.mu.Lock()
+	bodies := f.bodies
+	f.bodies = nil
+	f.mu.Unlock()
+
+	require.Len(t, bodies, 1, "expected exactly one router request")
+	var body routerMessagesBody
+	require.NoError(t, json.Unmarshal(bodies[0], &body))
+	return body
+}
+
+// handleQueuedMsgEvent queues a msg_event task for m with the given text and metadata, pops it
+// from the handler queue and handles it, as a handler worker does.
+func handleQueuedMsgEvent(t *testing.T, ctx context.Context, rt *runtime.Runtime, rc redis.Conn, m *brainRouterMsg, text string, metadata json.RawMessage) error {
+	event := &handler.MsgEvent{
+		ContactID: m.contact.ID,
+		OrgID:     testdata.Org1.ID,
+		ChannelID: m.channel.ID,
+		MsgID:     m.msg.ID(),
+		MsgUUID:   m.msg.UUID(),
+		URN:       m.urn,
+		URNID:     m.urnID,
+		Text:      text,
+		Metadata:  metadata,
+	}
+
+	eventJSON, err := json.Marshal(event)
+	require.NoError(t, err)
+
+	task := &queue.Task{
+		Type:  handler.MsgEventType,
+		OrgID: int(testdata.Org1.ID),
+		Task:  eventJSON,
+	}
+	require.NoError(t, handler.QueueHandleTask(rc, m.contact.ID, task), "error adding task")
+
+	task, err = queue.PopNextTask(rc, queue.HandlerQueue)
+	require.NoError(t, err, "error popping next task")
+
+	return handler.HandleEvent(ctx, rt, task)
+}
+
+// expansionOptOutTaggedCount reads mr_expansion_opt_out_tagged_total{orgId="global"}, or 0
+// when the counter has not been incremented yet.
+func expansionOptOutTaggedCount(t *testing.T) float64 {
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+
+	for _, family := range families {
+		if family.GetName() != "mr_expansion_opt_out_tagged_total" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "orgId" && label.GetValue() == "global" {
+					return metric.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func TestBrainOnOptOutAddsExpansionSignal(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	f := newBrainRouterFixture(t, rt, db)
+
+	assertMsgStatus := func(t *testing.T, m *brainRouterMsg, status string) {
+		testsuite.AssertQuery(t, db, `SELECT status FROM msgs_msg WHERE id = $1`, m.msg.ID()).Returns(status)
+	}
+
+	t.Run("typed phrase", func(t *testing.T) {
+		m := f.newMsg("Sair!")
+		before := expansionOptOutTaggedCount(t)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "Sair!", nil))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, `{"expansion_signals":["opt_out"]}`, string(body.Metadata))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		testsuite.AssertQuery(t, db, `SELECT count(*) FROM msgs_msg WHERE id = $1 AND metadata IS NULL`, m.msg.ID()).Returns(1)
+		assert.Equal(t, before+1, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("button payload", func(t *testing.T) {
+		m := f.newMsg("Não quero mais")
+		before := expansionOptOutTaggedCount(t)
+		metadata := json.RawMessage(`{"button":{"payload":"Parar promoções","text":"Não quero mais"}}`)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "Não quero mais", metadata))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, `{"button":{"payload":"Parar promoções","text":"Não quero mais"},"expansion_signals":["opt_out"]}`, string(body.Metadata))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		assert.Equal(t, before+1, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("existing signals", func(t *testing.T) {
+		m := f.newMsg("stop")
+		before := expansionOptOutTaggedCount(t)
+		metadata := json.RawMessage(`{"expansion_signals":["ctwa"],"order_id":12345678901234567890}`)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "stop", metadata))
+
+		body := f.takeBody(t)
+		var fields map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(body.Metadata, &fields))
+		assert.Len(t, fields, 2)
+		assert.JSONEq(t, `["ctwa","opt_out"]`, string(fields["expansion_signals"]))
+		assert.Equal(t, `12345678901234567890`, string(fields["order_id"]))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		assert.Equal(t, before+1, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("malformed metadata", func(t *testing.T) {
+		m := f.newMsg("sair")
+		before := expansionOptOutTaggedCount(t)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "sair", json.RawMessage(`[1,2]`)))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, `[1,2]`, string(body.Metadata))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		assert.Equal(t, before, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("signals full", func(t *testing.T) {
+		m := f.newMsg("sair")
+		before := expansionOptOutTaggedCount(t)
+		signals := make([]string, 16)
+		for i := range signals {
+			signals[i] = fmt.Sprintf("signal_%d", i)
+		}
+		metadata, err := json.Marshal(map[string]interface{}{"expansion_signals": signals})
+		require.NoError(t, err)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "sair", metadata))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, string(metadata), string(body.Metadata))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		assert.Equal(t, before, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("detection disabled", func(t *testing.T) {
+		phrases := rt.Config.ExpansionOptOutPhrases
+		rt.Config.ExpansionOptOutPhrases = ""
+		defer func() { rt.Config.ExpansionOptOutPhrases = phrases }()
+
+		m := f.newMsg("sair")
+		before := expansionOptOutTaggedCount(t)
+
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "sair", nil))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, `null`, string(body.Metadata))
+		assert.JSONEq(t, `null`, string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "H")
+		assert.Equal(t, before, expansionOptOutTaggedCount(t))
+	})
+
+	t.Run("router 5xx", func(t *testing.T) {
+		f.setStatus(http.StatusInternalServerError)
+		defer f.setStatus(http.StatusOK)
+		// the requeued event stays on the handler queue; clear it so no later test pops it
+		defer testsuite.Reset(testsuite.ResetRedis)
+
+		m := f.newMsg("sair")
+
+		// the handler requeues the failed event and reports success to the worker
+		require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, "sair", nil))
+
+		body := f.takeBody(t)
+		assert.JSONEq(t, `{"expansion_signals":["opt_out"]}`, string(body.Metadata))
+		assert.JSONEq(t, string(body.Metadata), string(body.MsgEvent.Metadata))
+		assertMsgStatus(t, m, "P")
+
+		queued, err := redis.Strings(rc.Do("LRANGE", fmt.Sprintf("c:%d:%d", testdata.Org1.ID, m.contact.ID), 0, -1))
+		require.NoError(t, err)
+		require.Len(t, queued, 1)
+
+		requeued := &queue.Task{}
+		require.NoError(t, json.Unmarshal([]byte(queued[0]), requeued))
+		assert.Equal(t, handler.MsgEventType, requeued.Type)
+		assert.Equal(t, 1, requeued.ErrorCount)
+	})
+}
+
+func TestBrainOnForwardsExpansionSignalsToRouter(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	f := newBrainRouterFixture(t, rt, db)
+
+	tcs := []struct {
+		name     string
+		text     string
+		metadata json.RawMessage
+	}{
+		{"ctwa", "oi", json.RawMessage(`{"expansion_signals":["ctwa"]}`)},
+		{"conversation_starter", "oi", json.RawMessage(`{"from_conversation_starter":true,"expansion_signals":["conversation_starter"]}`)},
+		{"future token", "oi", json.RawMessage(`{"expansion_signals":["ig_story_reply"]}`)},
+		{"no match", "quero sair do grupo", json.RawMessage(`{"foo":"bar"}`)},
+		{"no metadata", "oi", nil},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.name, func(t *testing.T) {
+			m := f.newMsg(tc.text)
+			before := expansionOptOutTaggedCount(t)
+
+			require.NoError(t, handleQueuedMsgEvent(t, ctx, rt, rc, m, tc.text, tc.metadata))
+
+			expected := `null`
+			if tc.metadata != nil {
+				expected = string(tc.metadata)
+			}
+			body := f.takeBody(t)
+			assert.JSONEq(t, expected, string(body.Metadata))
+			assert.JSONEq(t, expected, string(body.MsgEvent.Metadata))
+			testsuite.AssertQuery(t, db, `SELECT status FROM msgs_msg WHERE id = $1`, m.msg.ID()).Returns("H")
+			assert.Equal(t, before, expansionOptOutTaggedCount(t))
+		})
 	}
 }
 
