@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ const (
 	SellerMsgEventType = "seller_msg_event"
 	// sellerHandoverMaxRunes is the most recent part of an attendance transcript written to wa_conversation_handover.
 	sellerHandoverMaxRunes = 32000
+	// sellerOpenerLookback is how far before opened_on a first attendance looks for the echo Courier stored
+	// before the ticket row. A contact that already has a closed ticket uses that closed_on instead.
+	sellerOpenerLookback = 15 * time.Minute
+	// sellerOpenerMessageCap is the newest seller echoes loaded from before opened_on.
+	sellerOpenerMessageCap = 50
 )
 
 // sellerTicketNS is the UUID v5 namespace for the ticket uuid sent to Live Desk.
@@ -303,6 +309,26 @@ func recordSellerHandover(ctx context.Context, rt *runtime.Runtime, ticket *mode
 	if err != nil {
 		return err
 	}
+	// Courier inserts the opening echo before InsertTickets sets opened_on, so created_on >= opened_on misses it.
+	// The previous attendance's closed_on is the exclusive floor. Without one, the lookback stays bounded.
+	lower := ticket.OpenedOn().Add(-sellerOpenerLookback)
+	previousClosed, err := models.LatestClosedOnBefore(ctx, rt.DB, ticket.OrgID(), ticket.ContactID(), ticket.ID(), ticket.OpenedOn())
+	if err != nil {
+		return err
+	}
+	if previousClosed != nil {
+		lower = *previousClosed
+	}
+	opening, err := models.LoadOpeningSellerMessages(ctx, rt.DB, ticket.OrgID(), ticket.ContactID(), lower, ticket.OpenedOn(), sellerOpenerMessageCap)
+	if err != nil {
+		return err
+	}
+	if len(opening) == sellerOpenerMessageCap {
+		sellerHandoverLog(ticket).WithField("pre_open_count", len(opening)).Error("seller opener read hit cap")
+	}
+	msgs = append(opening, msgs...)
+	sort.Slice(msgs, func(i, j int) bool { return msgs[i].ID < msgs[j].ID })
+
 	byChannel := map[models.ChannelID][]*models.AttendanceMessage{}
 	sellerChannels := map[models.ChannelID]bool{}
 	for _, msg := range msgs {
@@ -311,14 +337,13 @@ func recordSellerHandover(ctx context.Context, rt *runtime.Runtime, ticket *mode
 			sellerChannels[msg.ChannelID] = true
 		}
 	}
+	if len(sellerChannels) == 0 {
+		sellerHandoverLog(ticket).Error("seller attendance closed with no seller lines")
+		return nil
+	}
 	urn := whatsappContactURN(contact.URNs())
 	if urn == "" {
-		logrus.WithFields(logrus.Fields{
-			"org_id":      ticket.OrgID(),
-			"contact_id":  ticket.ContactID(),
-			"ticket_uuid": ticket.UUID(),
-			"task_type":   SellerMsgEventType,
-		}).Error("seller attendance has no urn for handover")
+		sellerHandoverLog(ticket).Error("seller attendance has no urn for handover")
 		return nil
 	}
 	for channelID := range sellerChannels {
@@ -326,8 +351,21 @@ func recordSellerHandover(ctx context.Context, rt *runtime.Runtime, ticket *mode
 		if err := models.UpsertPendingHistoryHandover(ctx, rt.DB, ticket.OrgID(), channelID, ticket.ContactID(), urn, text, closed); err != nil {
 			return err
 		}
+		sellerHandoverLog(ticket).WithFields(logrus.Fields{
+			"channel_id":     channelID,
+			"pre_open_count": len(opening),
+		}).Info("recorded seller handover")
 	}
 	return nil
+}
+
+func sellerHandoverLog(ticket *models.Ticket) *logrus.Entry {
+	return logrus.WithFields(logrus.Fields{
+		"org_id":      ticket.OrgID(),
+		"contact_id":  ticket.ContactID(),
+		"ticket_uuid": ticket.UUID(),
+		"task_type":   TicketClosedEventType,
+	})
 }
 
 func sellerTranscript(msgs []*models.AttendanceMessage) string {

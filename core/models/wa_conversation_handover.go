@@ -173,6 +173,43 @@ func LoadAttendanceMessages(ctx context.Context, db Queryer, contactID ContactID
 	return msgs, nil
 }
 
+const selectOpeningSellerMessagesSQL = `
+SELECT id, uuid, text, direction, status, visibility, attachments, metadata, external_id, created_on, sent_on, channel_id
+FROM msgs_msg
+WHERE org_id = $1
+  AND contact_id = $2
+  AND created_on > $3
+  AND created_on < $4
+  AND status != 'F'
+  AND direction = $5
+  AND COALESCE(metadata::jsonb, '{}'::jsonb)->>'origin' = $6
+ORDER BY id DESC
+LIMIT $7
+`
+
+// LoadOpeningSellerMessages loads seller echoes inserted before the ticket opened, newest first.
+// The caller merges them with the inclusive attendance window. The limit keeps the read bounded.
+func LoadOpeningSellerMessages(ctx context.Context, db Queryer, orgID OrgID, contactID ContactID, after, before time.Time, limit int) ([]*AttendanceMessage, error) {
+	rows, err := db.QueryxContext(ctx, selectOpeningSellerMessagesSQL, orgID, contactID, after, before, string(DirectionOut), SellerAttendanceOrigin, limit)
+	if err != nil {
+		return nil, errors.Wrap(err, "error querying opening seller messages")
+	}
+	defer rows.Close()
+
+	msgs := make([]*AttendanceMessage, 0)
+	for rows.Next() {
+		msg := &AttendanceMessage{}
+		if err := rows.StructScan(msg); err != nil {
+			return nil, errors.Wrap(err, "error scanning opening seller message")
+		}
+		msgs = append(msgs, msg)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Wrap(err, "error iterating opening seller messages")
+	}
+	return msgs, nil
+}
+
 // RecentHandoverText keeps the newest whole lines that fit in maxRunes.
 // A single line longer than the cap keeps its newest runes.
 func RecentHandoverText(lines []string, maxRunes int) string {
