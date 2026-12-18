@@ -1186,6 +1186,16 @@ func consumeHandoverContext(ctx context.Context, db models.QueryerWithTx, event 
 	if err := tx.Commit(); err != nil {
 		return event.Text, errors.Wrapf(err, "error committing wa conversation handover consume")
 	}
+	logrus.WithFields(logrus.Fields{
+		"org_id":                     event.OrgID,
+		"contact_id":                 event.ContactID,
+		"channel_id":                 event.ChannelID,
+		"msg_id":                     event.MsgID,
+		"task_type":                  MsgEventType,
+		"first_line_role":            historyLineRole(pending.ContextText),
+		"history_lines":              historyLineCount(pending.ContextText),
+		"history_starts_with_seller": strings.HasPrefix(pending.ContextText, "[seller]"),
+	}).Info("sent handover context")
 	return formatRouterTextWithHandover(event.Text, pending.ContextText), nil
 }
 

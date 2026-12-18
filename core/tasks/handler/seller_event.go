@@ -351,9 +351,16 @@ func recordSellerHandover(ctx context.Context, rt *runtime.Runtime, ticket *mode
 		if err := models.UpsertPendingHistoryHandover(ctx, rt.DB, ticket.OrgID(), channelID, ticket.ContactID(), urn, text, closed); err != nil {
 			return err
 		}
+		openerID, openerAt, openerInHistory := openingSellerInHistory(opening, ticket.OpenedOn(), text)
 		sellerHandoverLog(ticket).WithFields(logrus.Fields{
-			"channel_id":     channelID,
-			"pre_open_count": len(opening),
+			"channel_id":        channelID,
+			"pre_open_count":    len(opening),
+			"opener_in_history": openerInHistory,
+			"opener_msg_id":     openerID,
+			"opener_created_on": openerAt,
+			"opened_on":         ticket.OpenedOn(),
+			"first_line_role":   historyLineRole(text),
+			"history_lines":     historyLineCount(text),
 		}).Info("recorded seller handover")
 	}
 	return nil
@@ -366,6 +373,45 @@ func sellerHandoverLog(ticket *models.Ticket) *logrus.Entry {
 		"ticket_uuid": ticket.UUID(),
 		"task_type":   TicketClosedEventType,
 	})
+}
+
+// openingSellerInHistory reports the oldest seller echo stored before the ticket opened,
+// and whether that echo's line is in the transcript written for the agent.
+func openingSellerInHistory(opening []*models.AttendanceMessage, openedOn time.Time, transcript string) (flows.MsgID, time.Time, bool) {
+	var opener *models.AttendanceMessage
+	for _, msg := range opening {
+		if !msg.CreatedOn.Before(openedOn) || msg.HandoverRole() != "seller" {
+			continue
+		}
+		if opener == nil || msg.ID < opener.ID {
+			opener = msg
+		}
+	}
+	if opener == nil {
+		return 0, time.Time{}, false
+	}
+	line := "[seller] " + handoverBody(opener)
+	return opener.ID, opener.CreatedOn, strings.Contains(transcript, line)
+}
+
+func historyLineRole(transcript string) string {
+	switch {
+	case strings.HasPrefix(transcript, "[seller]"):
+		return "seller"
+	case strings.HasPrefix(transcript, "[shopper]"):
+		return "shopper"
+	case strings.HasPrefix(transcript, "[agent]"):
+		return "agent"
+	default:
+		return ""
+	}
+}
+
+func historyLineCount(transcript string) int {
+	if transcript == "" {
+		return 0
+	}
+	return strings.Count(transcript, "\n") + 1
 }
 
 func sellerTranscript(msgs []*models.AttendanceMessage) string {
