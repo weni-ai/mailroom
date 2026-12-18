@@ -256,7 +256,8 @@ By default, the platform sends the body documented above. When the ticketer defi
 | `.ticket_id` | Ticket UUID on the platform |
 | `.body` | Description / initial message |
 | `.opened_at` | Open date (RFC3339) |
-| `.contact` | Contact object (`uuid`, `name`, `urn`, `urns`, `language`) |
+| `.contact` | Contact object (`uuid`, `name`, `urn`, `urns`, `language`, and optional `fields` when referenced by the template) |
+| `.contact.fields` | Map of contact custom field keys to their string values, populated **only** with the keys statically referenced by `open_template` |
 | `.topic` | Topic object (when present) |
 | `.assignee` | Suggested agent object (when present) |
 | `.metadata` | Optional metadata (project, flow, channel, webhook_base_url, etc.) |
@@ -267,6 +268,14 @@ By default, the platform sends the body documented above. When the ticketer defi
 |----------|-------|
 | `json` | Serializes a nested value as JSON (`{{json .contact}}`) |
 | `toString` | Converts a value to string |
+
+**Contact custom fields (`.contact.fields`):**
+
+- Only keys statically referenced in `open_template` are populated into `.contact.fields`; unreferenced fields are never sent, and when no contact fields are referenced the `fields` key is omitted completely.
+- Supported reference forms: `{{.contact.fields.<key>}}`, `{{$.contact.fields.<key>}}`, `{{index .contact.fields "<key>"}}`, and `{{index $.contact.fields "<key>"}}` (for keys containing hyphens or non-identifier characters). Keys must be static literals — dynamic keys cannot be detected.
+- Referenced fields that are absent or unset on the contact render as `""` (empty string), never `<no value>`.
+- When interpolating field values into JSON, wrap them with `{{json ...}}` (for example `{{json .contact.fields.cpf}}` or `{{json (index .contact.fields "data-nascimento")}}`) so quotes, backslashes, and control characters are escaped safely.
+- `forward_template` does **not** receive `.contact.fields` (or `.contact`); contact custom fields are available only in `open_template`.
 
 **Config example (request):**
 

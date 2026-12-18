@@ -133,6 +133,7 @@ type service struct {
 	historyMode             string
 	historyBatchSize        int
 	openTemplate            *template.Template
+	openContactFields       []string
 	openResponseTemplate    *template.Template
 	forwardTemplate         *template.Template
 	forwardResponseTemplate *template.Template
@@ -292,6 +293,7 @@ func NewService(rtCfg *runtime.Config, httpClient *http.Client, httpRetries *htt
 		historyMode:             parseHistoryMode(config[configHistoryMode]),
 		historyBatchSize:        parseHistoryBatchSize(config[configHistoryBatchSize]),
 		openTemplate:            openTmpl,
+		openContactFields:       contactFieldKeys(openTmpl),
 		openResponseTemplate:    openRespTmpl,
 		forwardTemplate:         forwardTmpl,
 		forwardResponseTemplate: forwardRespTmpl,
@@ -330,6 +332,19 @@ func (s *service) Open(session flows.Session, topic *flows.Topic, body string, a
 	}
 	for _, u := range contact.URNs() {
 		contactDTO.URNs = append(contactDTO.URNs, u.URN().String())
+	}
+
+	if len(s.openContactFields) > 0 {
+		contactFields := contact.Fields()
+		fields := make(map[string]string, len(s.openContactFields))
+		for _, key := range s.openContactFields {
+			if fv := contactFields[key]; fv != nil && fv.Value != nil {
+				fields[key] = fv.Text.Native()
+			} else {
+				fields[key] = ""
+			}
+		}
+		contactDTO.Fields = fields
 	}
 
 	req := &OpenRequest{

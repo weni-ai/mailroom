@@ -1,3 +1,7 @@
+1.109.0
+----------
+ * feat: expose contact custom fields referenced by `open_template` under `.contact.fields` in the generic ticketer, populating only statically referenced keys with empty-string fallback for missing or unset values
+
 1.108.0
 ----------
  * feat: consume seller_msg_event and handle WhatsApp Business app echoes

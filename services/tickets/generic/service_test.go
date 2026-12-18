@@ -944,6 +944,7 @@ func TestOpenWithTemplate(t *testing.T) {
 	assert.Contains(t, reqBody, `"subject":"Need human help"`)
 	assert.Contains(t, reqBody, `"customer":`)
 	assert.NotContains(t, reqBody, `"ticket_id":`)
+	assert.NotContains(t, reqBody, `"fields"`)
 }
 
 func TestOpenWithTemplateInvalidJSON(t *testing.T) {
@@ -1220,4 +1221,142 @@ func TestForwardWithResponseTemplateInvalidJSON(t *testing.T) {
 	assert.Contains(t, err.Error(), "forward_response_template")
 	assert.Contains(t, err.Error(), "invalid JSON")
 	require.Equal(t, 1, len(logger.Logs))
+}
+
+func TestOpenWithTemplateContactFields(t *testing.T) {
+	_, rt, _, _ := testsuite.Get()
+
+	defer dates.SetNowSource(dates.DefaultNowSource)
+	dates.SetNowSource(dates.NewSequentialNowSource(time.Date(2026, 5, 20, 14, 30, 0, 0, time.UTC)))
+
+	session, _, err := test.CreateTestSession("", envs.RedactionPolicyNone)
+	require.NoError(t, err)
+
+	// Inject a defined-but-unset field (nil *FieldValue) and a non-nil *FieldValue
+	// with nil embedded *Value to verify nil-safe empty-string fallback.
+	session.Contact().Fields()["not_set"] = nil
+	session.Contact().Fields()["nil_value"] = &flows.FieldValue{}
+
+	defer uuids.SetGenerator(uuids.DefaultGenerator)
+	uuids.SetGenerator(uuids.NewSeededGenerator(88888))
+	defer httpx.SetRequestor(httpx.DefaultRequestor)
+
+	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
+		svcBaseURL + "/v1/tickets": {
+			httpx.NewMockResponse(201, nil, `{"external_id":"EXT-CF-1","status":"open","created_at":"2026-05-20T14:30:00Z"}`),
+		},
+	}))
+
+	ticketer := newTicketer()
+	svc, err := generic.NewService(rt.Config, http.DefaultClient, nil, ticketer, newModelTicketer(map[string]string{
+		"base_url":       svcBaseURL,
+		"api_token":      svcAPIToken,
+		"webhook_secret": svcWebhookSecret,
+		"open_template": `{
+			"gender_dot":"{{.contact.fields.gender}}",
+			"gender_index":"{{index .contact.fields "gender"}}",
+			"gender_json":{{json .contact.fields.gender}},
+			"cpf":"{{.contact.fields.cpf}}",
+			"not_set":"{{.contact.fields.not_set}}",
+			"nil_value":"{{.contact.fields.nil_value}}",
+			"all_fields":{{json .contact.fields}}
+		}`,
+	}), context.Background(), nil)
+	require.NoError(t, err)
+
+	logger := &flows.HTTPLogger{}
+	ticket, err := svc.Open(session, newDefaultTopic(), "Need help", nil, logger.Log)
+	require.NoError(t, err)
+	require.NotNil(t, ticket)
+	assert.Equal(t, "EXT-CF-1", ticket.ExternalID())
+	require.Equal(t, 1, len(logger.Logs))
+
+	reqBody := logger.Logs[0].Request
+	assert.NotContains(t, reqBody, "<no value>")
+	assert.NotContains(t, reqBody, "join_date")
+	assert.Contains(t, reqBody, `"gender_dot":"Male"`)
+	assert.Contains(t, reqBody, `"gender_index":"Male"`)
+	assert.Contains(t, reqBody, `"gender_json":"Male"`)
+	assert.Contains(t, reqBody, `"cpf":""`)
+	assert.Contains(t, reqBody, `"not_set":""`)
+	assert.Contains(t, reqBody, `"nil_value":""`)
+}
+
+func TestOpenDefaultPayloadOmitsContactFields(t *testing.T) {
+	_, rt, _, _ := testsuite.Get()
+
+	defer dates.SetNowSource(dates.DefaultNowSource)
+	dates.SetNowSource(dates.NewSequentialNowSource(time.Date(2026, 5, 20, 14, 30, 0, 0, time.UTC)))
+
+	session, _, err := test.CreateTestSession("", envs.RedactionPolicyNone)
+	require.NoError(t, err)
+
+	defer uuids.SetGenerator(uuids.DefaultGenerator)
+	uuids.SetGenerator(uuids.NewSeededGenerator(88889))
+	defer httpx.SetRequestor(httpx.DefaultRequestor)
+
+	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
+		svcBaseURL + "/v1/tickets": {
+			httpx.NewMockResponse(201, nil, `{"external_id":"EXT-DEF-1","status":"open","created_at":"2026-05-20T14:30:00Z"}`),
+		},
+	}))
+
+	ticketer := newTicketer()
+	svc, err := generic.NewService(rt.Config, http.DefaultClient, nil, ticketer, newModelTicketer(map[string]string{
+		"base_url":       svcBaseURL,
+		"api_token":      svcAPIToken,
+		"webhook_secret": svcWebhookSecret,
+	}), context.Background(), nil)
+	require.NoError(t, err)
+
+	logger := &flows.HTTPLogger{}
+	_, err = svc.Open(session, newDefaultTopic(), "Need help", nil, logger.Log)
+	require.NoError(t, err)
+	require.Equal(t, 1, len(logger.Logs))
+	assert.NotContains(t, logger.Logs[0].Request, `"fields"`)
+}
+
+func TestForwardTemplateDoesNotReceiveContactFields(t *testing.T) {
+	_, rt, _, _ := testsuite.Get()
+
+	defer dates.SetNowSource(dates.DefaultNowSource)
+	dates.SetNowSource(dates.NewSequentialNowSource(time.Date(2026, 5, 20, 14, 30, 0, 0, time.UTC)))
+
+	defer httpx.SetRequestor(httpx.DefaultRequestor)
+	httpx.SetRequestor(httpx.NewMockRequestor(map[string][]httpx.MockResponse{
+		svcBaseURL + "/v1/tickets/EXT-FWD-CF/messages": {
+			httpx.NewMockResponse(200, nil, `{"message_external_id":"MSG-CF-1","status":"received"}`),
+		},
+	}))
+
+	ticketer := newTicketer()
+	svc, err := generic.NewService(rt.Config, http.DefaultClient, nil, ticketer, newModelTicketer(map[string]string{
+		"base_url":         svcBaseURL,
+		"api_token":        svcAPIToken,
+		"webhook_secret":   svcWebhookSecret,
+		"forward_template": `{"ticket":"{{.external_id}}","contact":{{json .contact}},"gender":"{{.contact.fields.gender}}"}`,
+	}), context.Background(), nil)
+	require.NoError(t, err)
+
+	dbTicket := models.NewTicket(
+		flows.TicketUUID("dddddddd-eeee-ffff-0000-111111111111"),
+		testdata.Org1.ID,
+		testdata.Cathy.ID,
+		testdata.RocketChat.ID,
+		"EXT-FWD-CF",
+		testdata.DefaultTopic.ID,
+		"body",
+		models.NilUserID,
+		map[string]interface{}{
+			"contact-uuid":    string(testdata.Cathy.UUID),
+			"contact-display": "Cathy",
+		},
+	)
+
+	logger := &flows.HTTPLogger{}
+	err = svc.Forward(dbTicket, flows.MsgUUID("4fa340ae-1fb0-4666-98db-2177fe9bf31c"), "Hello", nil, nil, null.NullString, logger.Log)
+	require.NoError(t, err)
+	require.Equal(t, 1, len(logger.Logs))
+	assert.Contains(t, logger.Logs[0].Request, `"contact":null`)
+	assert.Contains(t, logger.Logs[0].Request, `"gender":"<no value>"`)
 }
