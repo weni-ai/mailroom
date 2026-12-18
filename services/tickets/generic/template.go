@@ -4,10 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"text/template"
+	"text/template/parse"
 
 	"github.com/nyaruka/gocommon/jsonx"
 	"github.com/pkg/errors"
+)
+
+const (
+	templateIdentContact = "contact"
+	templateIdentFields  = "fields"
+	templateFuncIndex    = "index"
+	templateRootVar      = "$"
 )
 
 // templateFuncs are helpers available inside request/response templates.
@@ -300,4 +309,104 @@ func executeTemplate(tmpl *template.Template, ctx interface{}, name string) ([]b
 		return nil, errors.Errorf("%s rendered invalid JSON", name)
 	}
 	return out, nil
+}
+
+// contactFieldKeys walks the parsed AST of tmpl (including any defined
+// sub-templates) and returns the sorted, deduplicated contact field keys
+// statically referenced under .contact.fields or $.contact.fields.
+func contactFieldKeys(tmpl *template.Template) []string {
+	if tmpl == nil {
+		return nil
+	}
+
+	seen := make(map[string]struct{})
+	for _, t := range tmpl.Templates() {
+		if t.Tree != nil && t.Tree.Root != nil {
+			collectContactFieldKeys(t.Tree.Root, seen)
+		}
+	}
+
+	if len(seen) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(seen))
+	for k := range seen {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func collectContactFieldKeys(node parse.Node, seen map[string]struct{}) {
+	if node == nil {
+		return
+	}
+
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, child := range n.Nodes {
+			collectContactFieldKeys(child, seen)
+		}
+	case *parse.ActionNode:
+		collectContactFieldKeys(n.Pipe, seen)
+	case *parse.IfNode:
+		collectContactFieldKeys(n.Pipe, seen)
+		collectContactFieldKeys(n.List, seen)
+		collectContactFieldKeys(n.ElseList, seen)
+	case *parse.RangeNode:
+		collectContactFieldKeys(n.Pipe, seen)
+		collectContactFieldKeys(n.List, seen)
+		collectContactFieldKeys(n.ElseList, seen)
+	case *parse.WithNode:
+		collectContactFieldKeys(n.Pipe, seen)
+		collectContactFieldKeys(n.List, seen)
+		collectContactFieldKeys(n.ElseList, seen)
+	case *parse.TemplateNode:
+		collectContactFieldKeys(n.Pipe, seen)
+	case *parse.PipeNode:
+		if n == nil {
+			return
+		}
+		for _, cmd := range n.Cmds {
+			collectContactFieldKeys(cmd, seen)
+		}
+	case *parse.CommandNode:
+		if len(n.Args) >= 3 {
+			if ident, ok := n.Args[0].(*parse.IdentifierNode); ok && ident.Ident == templateFuncIndex {
+				if isContactFieldsTarget(n.Args[1]) {
+					if str, ok := n.Args[2].(*parse.StringNode); ok && str.Text != "" {
+						seen[str.Text] = struct{}{}
+					}
+				}
+			}
+		}
+		for _, arg := range n.Args {
+			collectContactFieldKeys(arg, seen)
+		}
+	case *parse.ChainNode:
+		collectContactFieldKeys(n.Node, seen)
+	case *parse.FieldNode:
+		if len(n.Ident) >= 3 && n.Ident[0] == templateIdentContact && n.Ident[1] == templateIdentFields {
+			seen[n.Ident[2]] = struct{}{}
+		}
+	case *parse.VariableNode:
+		if len(n.Ident) >= 4 && n.Ident[0] == templateRootVar && n.Ident[1] == templateIdentContact && n.Ident[2] == templateIdentFields {
+			seen[n.Ident[3]] = struct{}{}
+		}
+	}
+}
+
+func isContactFieldsTarget(node parse.Node) bool {
+	switch n := node.(type) {
+	case *parse.FieldNode:
+		return len(n.Ident) == 2 && n.Ident[0] == templateIdentContact && n.Ident[1] == templateIdentFields
+	case *parse.VariableNode:
+		return len(n.Ident) == 3 && n.Ident[0] == templateRootVar && n.Ident[1] == templateIdentContact && n.Ident[2] == templateIdentFields
+	default:
+		return false
+	}
 }

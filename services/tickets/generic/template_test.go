@@ -310,3 +310,80 @@ func TestMapHistoryResponse(t *testing.T) {
 	assert.Equal(t, "ok", resp.Status)
 	assert.Equal(t, 3, resp.MessagesReceived)
 }
+
+func TestContactFieldKeys(t *testing.T) {
+	tests := []struct {
+		name     string
+		src      string
+		expected []string
+	}{
+		{
+			name:     "no contact fields",
+			src:      `{"id":"{{.ticket_id}}","urn":"{{.contact.urn}}"}`,
+			expected: nil,
+		},
+		{
+			name:     "bare contact.fields",
+			src:      `{"fields":{{json .contact.fields}}}`,
+			expected: nil,
+		},
+		{
+			name:     "dot access",
+			src:      `{"cpf":"{{.contact.fields.cpf}}"}`,
+			expected: []string{"cpf"},
+		},
+		{
+			name:     "root variable access",
+			src:      `{"cpf":"{{$.contact.fields.cpf}}"}`,
+			expected: []string{"cpf"},
+		},
+		{
+			name:     "index with dot access",
+			src:      `{"dob":"{{index .contact.fields "data-nascimento"}}"}`,
+			expected: []string{"data-nascimento"},
+		},
+		{
+			name:     "index with root variable access",
+			src:      `{"dob":"{{index $.contact.fields "data-nascimento"}}"}`,
+			expected: []string{"data-nascimento"},
+		},
+		{
+			name:     "index with empty key ignored",
+			src:      `{"empty":"{{index .contact.fields ""}}"}`,
+			expected: nil,
+		},
+		{
+			name:     "if else range with define template",
+			src:      `{{define "sub"}}{{.contact.fields.sub_field}}{{end}}{{if .contact.fields.a}}{{.contact.fields.b}}{{else}}{{$.contact.fields.c}}{{end}}{{range .contact.urns}}{{$.contact.fields.d}}{{end}}{{with .topic}}{{.name}}{{$.contact.fields.e}}{{end}}{{template "sub" .}}`,
+			expected: []string{"a", "b", "c", "d", "e", "sub_field"},
+		},
+		{
+			name:     "pipeline and parenthesized sub-expression",
+			src:      `{"x":{{.contact.fields.x | toString | json}},"y":{{json (index .contact.fields "x-y")}}}`,
+			expected: []string{"x", "x-y"},
+		},
+		{
+			name:     "deduplicated and sorted",
+			src:      `{"z":"{{.contact.fields.zeta}}","a":"{{$.contact.fields.alpha}}","z2":"{{index .contact.fields "zeta"}}","m":"{{.contact.fields.mid}}"}`,
+			expected: []string{"alpha", "mid", "zeta"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpl, err := parseOpenTemplate(tc.src)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, contactFieldKeys(tmpl))
+		})
+	}
+
+	t.Run("nil template", func(t *testing.T) {
+		assert.Nil(t, contactFieldKeys(nil))
+	})
+
+	t.Run("invalid template still fails with invalid open_template", func(t *testing.T) {
+		_, err := parseOpenTemplate(`{"cpf":"{{.contact.fields.cpf`)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid open_template")
+	})
+}

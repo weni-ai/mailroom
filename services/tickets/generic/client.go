@@ -163,11 +163,12 @@ type Topic struct {
 
 // Contact carries the contact data sent on open and on history.
 type Contact struct {
-	UUID     string   `json:"uuid"`
-	Name     string   `json:"name,omitempty"`
-	URN      string   `json:"urn"`
-	URNs     []string `json:"urns,omitempty"`
-	Language string   `json:"language,omitempty"`
+	UUID     string            `json:"uuid"`
+	Name     string            `json:"name,omitempty"`
+	URN      string            `json:"urn"`
+	URNs     []string          `json:"urns,omitempty"`
+	Language string            `json:"language,omitempty"`
+	Fields   map[string]string `json:"fields,omitempty"`
 }
 
 // Assignee is the agent suggested at ticket open.
