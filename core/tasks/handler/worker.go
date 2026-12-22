@@ -33,6 +33,7 @@ import (
 	"github.com/nyaruka/mailroom/core/models"
 	"github.com/nyaruka/mailroom/core/presign"
 	"github.com/nyaruka/mailroom/core/queue"
+	"github.com/nyaruka/mailroom/core/routingstate"
 	"github.com/nyaruka/mailroom/core/runner"
 	"github.com/nyaruka/mailroom/runtime"
 	"github.com/nyaruka/mailroom/runtime/metrics"
@@ -610,6 +611,8 @@ func handleMsgEvent(ctx context.Context, rt *runtime.Runtime, event *MsgEvent) e
 		return errors.Wrapf(err, "error loading active session for contact")
 	}
 
+	publishRoutingState(rt, channel, event, contact, tickets, session)
+
 	// we have a session and it has an active flow, check whether we should honor triggers
 	var flow *models.Flow
 	if session != nil && session.CurrentFlowID() != models.NilFlowID {
@@ -675,6 +678,21 @@ func handleMsgEvent(ctx context.Context, rt *runtime.Runtime, event *MsgEvent) e
 	}
 
 	return nil
+}
+
+// publishRoutingState tells the Nexus turn runtime who answers this contact on this channel (Nexus spec 012).
+func publishRoutingState(rt *runtime.Runtime, channel *models.Channel, event *MsgEvent, contact *flows.Contact, tickets []*models.Ticket, session *models.Session) {
+	state := routingstate.StateAgent
+	if len(tickets) > 0 {
+		state = routingstate.StateTicket
+	} else if session != nil && session.CurrentFlowID() != models.NilFlowID {
+		state = routingstate.StateFlow
+	}
+	rc := rt.RP.Get()
+	defer rc.Close()
+	if err := routingstate.Publish(rc, string(channel.UUID()), string(event.URN.Identity()), state, string(contact.UUID())); err != nil {
+		logrus.WithError(err).Error("error publishing contact routing state")
+	}
 }
 
 // shouldRouteToBrain reports whether the incoming message should be sent to the
@@ -1016,6 +1034,7 @@ func handleTicketEvent(ctx context.Context, rt *runtime.Runtime, event *models.T
 
 	switch event.EventType() {
 	case models.TicketEventTypeClosed:
+		routingstate.PublishForContact(rt.RP, contact, routingstate.StateAgent)
 		trigger = models.FindMatchingTicketClosedTrigger(oa, contact)
 	default:
 		return errors.Errorf("unknown ticket event type: %s", event.EventType())

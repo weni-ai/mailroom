@@ -136,7 +136,28 @@ func AddTask(rc redis.Conn, queue string, taskType string, orgID int, task inter
 
 	rc.Send("zadd", fmt.Sprintf(queuePattern, queue, orgID), score, jsonPayload)
 	rc.Send("zincrby", fmt.Sprintf(activePattern, queue), 0, orgID)
+	sendWake(rc, queue)
 	_, err = rc.Do("")
+	return err
+}
+
+// WakeKey is the list a foreman blocks on while its queue is empty; every push leaves one token in it, so a
+// waiting foreman wakes at once instead of at its next poll. A missing token only costs the poll interval.
+func WakeKey(queue string) string {
+	return queue + ":wake"
+}
+
+func sendWake(rc redis.Conn, queue string) {
+	rc.Send("lpush", WakeKey(queue), 1)
+	rc.Send("ltrim", WakeKey(queue), 0, 0)
+}
+
+// WaitForTask blocks until a task is pushed to the queue or the timeout passes.
+func WaitForTask(rc redis.Conn, queue string, timeout time.Duration) error {
+	_, err := rc.Do("blpop", WakeKey(queue), strconv.FormatFloat(timeout.Seconds(), 'f', 3, 64))
+	if err == redis.ErrNil {
+		return nil
+	}
 	return err
 }
 
@@ -274,6 +295,7 @@ func AddTaskAt(rc redis.Conn, queue string, orgID int, payload *Task, at time.Ti
 	}
 	rc.Send("zadd", fmt.Sprintf(queuePattern, queue, orgID), score, jsonPayload)
 	rc.Send("zincrby", fmt.Sprintf(activePattern, queue), 0, orgID)
+	sendWake(rc, queue)
 	_, err = rc.Do("")
 	return err
 }

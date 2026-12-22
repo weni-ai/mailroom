@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/nyaruka/mailroom/core/models"
+	"github.com/nyaruka/mailroom/core/routingstate"
 	"github.com/nyaruka/mailroom/runtime"
 
 	"github.com/jmoiron/sqlx"
@@ -20,10 +21,12 @@ func (h *insertTicketsHook) Apply(ctx context.Context, rt *runtime.Runtime, tx *
 	// gather all our tickets
 	tickets := make([]*models.Ticket, 0, len(scenes))
 
-	for _, ts := range scenes {
+	for scene, ts := range scenes {
 		for _, t := range ts {
 			tickets = append(tickets, t.(*models.Ticket))
 		}
+		// The Nexus turn runtime stops answering a contact with an open ticket (Nexus spec 012).
+		routingstate.PublishForContact(rt.RP, scene.Contact(), routingstate.StateTicket)
 	}
 
 	// insert the tickets

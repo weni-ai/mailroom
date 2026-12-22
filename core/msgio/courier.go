@@ -56,8 +56,17 @@ func PushCourierBatch(rc redis.Conn, ch *models.Channel, batch []*models.Msg, ti
 	batchJSON := jsonx.MustMarshal(batch)
 
 	_, err := queuePushScript.Do(rc, "msgs", ch.UUID(), ch.TPS(), priority, batchJSON, timestamp)
+	if err != nil {
+		return err
+	}
+	// Courier's sender blocks on this list while its queue is empty, so a pushed batch wakes it at once.
+	rc.Send("lpush", courierWakeKey, 1)
+	rc.Send("ltrim", courierWakeKey, 0, 0)
+	_, err = rc.Do("")
 	return err
 }
+
+const courierWakeKey = "msgs:wake"
 
 // QueueCourierMessages queues messages for a single contact to Courier
 func QueueCourierMessages(rc redis.Conn, contactID models.ContactID, msgs []*models.Msg) error {

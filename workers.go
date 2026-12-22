@@ -179,11 +179,24 @@ func (f *Foreman) Assign() {
 					lastSleep = true
 				}
 				f.availableWorkers <- worker
-				time.Sleep(250 * time.Millisecond)
+				f.waitForTask()
 			}
 		}
 	}
 }
+
+// waitForTask blocks on the queue's wake list for at most emptyQueueWait, instead of sleeping that long.
+func (f *Foreman) waitForTask() {
+	rc := f.rt.RP.Get()
+	defer rc.Close()
+	if err := queue.WaitForTask(rc, f.queue, emptyQueueWait); err != nil {
+		logrus.WithError(err).Debug("error waiting for a task, sleeping instead")
+		time.Sleep(emptyQueueWait)
+	}
+}
+
+// emptyQueueWait is the longest a foreman waits on an empty queue before it pops again.
+const emptyQueueWait = 250 * time.Millisecond
 
 func (f *Foreman) RecordWorkerMetrics() {
 	for {
