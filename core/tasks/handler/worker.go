@@ -160,6 +160,14 @@ func handleContactEvent(ctx context.Context, rt *runtime.Runtime, task *queue.Ta
 			}
 			err = handleSellerMsgEvent(ctx, rt, task.OrgID, task.QueuedOn, evt)
 
+		case IGDMHandoffType:
+			evt := &IGDMHandoffEvent{}
+			err = json.Unmarshal(contactEvent.Task, evt)
+			if err != nil {
+				return errors.Wrapf(err, "error unmarshalling ig dm handoff: %s", event)
+			}
+			err = handleIGDMHandoff(ctx, rt, task.OrgID, task.QueuedOn, evt)
+
 		case TicketClosedEventType:
 			evt := &models.TicketEvent{}
 			err = json.Unmarshal(contactEvent.Task, evt)
