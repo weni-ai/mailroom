@@ -113,8 +113,9 @@ func TestIGDMHandoffEmptyTextStillForwards(t *testing.T) {
 	handleIGHandoff(t, ctx, rt, rc, igHandoffEvent(contact, channel, urn, urnID, msg, "", "", "like_heart", false))
 
 	require.Len(t, desk.msgs, 1)
-	_, hasText := desk.msgs[0]["text"]
-	assert.False(t, hasText)
+	assert.Equal(t, "incoming", desk.msgs[0]["direction"])
+	text, _ := desk.msgs[0]["text"].(string)
+	assert.Equal(t, "", text)
 	meta, _ := desk.msgs[0]["metadata"].(map[string]interface{})
 	require.NotNil(t, meta)
 	assert.Equal(t, "like_heart", meta["ig_dm_trigger"])
