@@ -1,3 +1,7 @@
+Unreleased
+----------
+ * feat: consume ig_dm_handoff and route Instagram secondary actions to human attendance
+
 1.108.0
 ----------
  * feat: consume seller_msg_event and handle WhatsApp Business app echoes
