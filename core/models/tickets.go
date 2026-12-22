@@ -251,6 +251,33 @@ func LoadOpenSellerAttendances(ctx context.Context, db Queryer) ([]*Ticket, erro
 	return loadTickets(ctx, db, selectOpenSellerAttendanceSQL, SellerAttendanceOrigin)
 }
 
+const latestClosedOnBeforeSQL = `
+SELECT closed_on
+FROM tickets_ticket
+WHERE org_id = $1
+  AND contact_id = $2
+  AND id <> $3
+  AND closed_on IS NOT NULL
+  AND closed_on <= $4
+ORDER BY closed_on DESC
+LIMIT 1
+`
+
+// LatestClosedOnBefore returns the close time of the most recent earlier ticket for this org and contact.
+// The handover uses it as an exclusive lower bound so a seller echo stored before opened_on is not
+// taken from the previous attendance.
+func LatestClosedOnBefore(ctx context.Context, db Queryer, orgID OrgID, contactID ContactID, ticketID TicketID, openedOn time.Time) (*time.Time, error) {
+	var closed time.Time
+	err := db.GetContext(ctx, &closed, latestClosedOnBeforeSQL, orgID, contactID, ticketID, openedOn)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, "error looking up previous closed ticket")
+	}
+	return &closed, nil
+}
+
 // MarkSellerAttendance sets the seller attendance marker when it is not already set.
 func MarkSellerAttendance(ctx context.Context, db Queryer, ticket *Ticket) error {
 	if ticket.Config(SellerAttendanceConfigKey) == SellerAttendanceOrigin {

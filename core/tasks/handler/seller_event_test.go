@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -325,6 +326,123 @@ func TestSellerAttendanceCloseWritesPendingHandoverConsumedByNextMsg(t *testing.
 	testsuite.AssertQuery(t, db, `SELECT count(*) FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NOT NULL`, channel.ID, contact.ID).Returns(1)
 }
 
+func TestSellerHandoverIncludesMessageCreatedBeforeOpen(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	contact, channel, urn, urnID := insertSellerContact(t, db, "Seller Opener")
+	enableLiveDesk(t, db)
+	prepareBrain(t, db)
+	desk, routerHits := stubLiveDesk(t, rt, http.StatusOK, true)
+
+	previous := testdata.InsertClosedTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-previous", nil)
+	setSellerTicketSpan(t, db, previous.ID, "5 hours", "3 hours")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "previous opener line", "echo-prev-open", "5 hours 1 second")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "previous in window", "echo-prev-in", "4 hours")
+	insertAgedIncoming(t, db, channel, contact, urnID, "between attendances", "2 hours")
+
+	current := testdata.InsertClosedTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-current", nil)
+	setSellerTicketSpan(t, db, current.ID, "1 hour", "-1 hour")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "manda teu email", "echo-open", "1 hour 1 second")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "seller follow up", "echo-follow", "30 minutes")
+	insertAgedIncoming(t, db, channel, contact, urnID, "client email reply", "20 minutes")
+
+	otherContact, otherChannel, _, otherURN := insertSellerContact(t, db, "Other Seller")
+	insertAgedSellerEcho(t, db, otherChannel, otherContact, otherURN, "other contact seller", "echo-other", "1 hour 1 second")
+
+	queueTicketClosed(t, ctx, rt, rc, contact, current)
+	var contextText string
+	require.NoError(t, db.Get(&contextText, `SELECT context_text FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NULL AND context_type = 'history'`, channel.ID, contact.ID))
+	openerAt := strings.Index(contextText, "[seller] manda teu email")
+	followAt := strings.Index(contextText, "[seller] seller follow up")
+	shopperAt := strings.Index(contextText, "[shopper] client email reply")
+	require.GreaterOrEqual(t, openerAt, 0)
+	assert.Less(t, openerAt, followAt)
+	assert.Less(t, followAt, shopperAt)
+	assert.NotContains(t, contextText, "previous opener line")
+	assert.NotContains(t, contextText, "previous in window")
+	assert.NotContains(t, contextText, "between attendances")
+	assert.NotContains(t, contextText, "other contact seller")
+
+	shopper := testdata.InsertIncomingMsg(db, testdata.Org1, channel, contact, "recebeu?", models.MsgStatusPending)
+	handleShopper(t, ctx, rt, rc, contact, channel, urn, urnID, shopper, "recebeu?")
+	assert.Equal(t, 1, routerHits())
+	assert.Contains(t, desk.routerBody, "; Context:")
+	assert.Contains(t, desk.routerBody, "manda teu email")
+	assert.NotContains(t, desk.routerBody, "previous opener line")
+}
+
+func TestSellerHandoverWritesWhenOnlyOpenerExists(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	contact, channel, _, urnID := insertSellerContact(t, db, "Seller Only")
+	ticket := testdata.InsertClosedTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-only", nil)
+	setSellerTicketSpan(t, db, ticket.ID, "1 hour", "-1 hour")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "only opener line", "echo-only", "1 hour 1 second")
+
+	queueTicketClosed(t, ctx, rt, rc, contact, ticket)
+	var contextType, contextText string
+	require.NoError(t, db.Get(&contextType, `SELECT context_type FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NULL`, channel.ID, contact.ID))
+	require.NoError(t, db.Get(&contextText, `SELECT context_text FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NULL`, channel.ID, contact.ID))
+	assert.Equal(t, "history", contextType)
+	assert.Equal(t, "[seller] only opener line", contextText)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM wa_conversation_handover WHERE contact_id = $1 AND consumed_on IS NULL AND context_type = 'history'`, contact.ID).Returns(1)
+}
+
+func TestSellerHandoverSkipsNonSellerTicket(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	contact, channel, _, urnID := insertSellerContact(t, db, "Not Seller")
+	ticket := testdata.InsertClosedTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-plain", nil)
+	db.MustExec(`UPDATE tickets_ticket SET opened_on = NOW() - INTERVAL '1 hour' WHERE id = $1`, ticket.ID)
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "should stay out", "echo-plain", "1 hour 1 second")
+
+	queueTicketClosed(t, ctx, rt, rc, contact, ticket)
+	testsuite.AssertQuery(t, db, `SELECT count(*) FROM wa_conversation_handover WHERE contact_id = $1 AND context_type = 'history'`, contact.ID).Returns(0)
+}
+
+func TestSellerHandoverCloseFailureDoesNotWrite(t *testing.T) {
+	ctx, rt, db, rp := testsuite.Get()
+	rc := rp.Get()
+	defer rc.Close()
+	defer testsuite.Reset(testsuite.ResetAll)
+
+	contact, channel, urn, urnID := insertSellerContact(t, db, "Seller Cancel")
+	ticket := testdata.InsertClosedTicket(db, testdata.Org1, contact, testdata.Wenichats, testdata.DefaultTopic, "", "room-cancel", nil)
+	setSellerTicketSpan(t, db, ticket.ID, "1 hour", "-1 hour")
+	insertAgedSellerEcho(t, db, channel, contact, urnID, "cancel opener", "echo-cancel", "1 hour 1 second")
+	db.MustExec(`
+		INSERT INTO wa_conversation_handover(org_id, channel_id, contact_id, contact_urn, context_type, context_text, occurred_on, created_on)
+		VALUES ($1, $2, $3, $4, 'summary', 'keep-this-summary', NOW(), NOW())`,
+		testdata.Org1.ID, channel.ID, contact.ID, urn.String())
+
+	raw := []byte(fmt.Sprintf(`{"org_id":1,"contact_id":%d,"ticket_id":%d,"event_type":"C","created_on":"2026-12-17T12:00:00Z"}`, int64(null.Int(contact.ID)), int64(null.Int(ticket.ID))))
+	var evt models.TicketEvent
+	require.NoError(t, json.Unmarshal(raw, &evt))
+	require.NoError(t, handler.QueueTicketEvent(rc, contact.ID, &evt))
+	popped, err := queue.PopNextTask(rc, queue.HandlerQueue)
+	require.NoError(t, err)
+	require.NotNil(t, popped)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.NoError(t, handler.HandleEvent(cancelled, rt, popped))
+
+	var contextType, contextText string
+	require.NoError(t, db.Get(&contextType, `SELECT context_type FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NULL`, channel.ID, contact.ID))
+	require.NoError(t, db.Get(&contextText, `SELECT context_text FROM wa_conversation_handover WHERE channel_id = $1 AND contact_id = $2 AND consumed_on IS NULL`, channel.ID, contact.ID))
+	assert.Equal(t, "summary", contextType)
+	assert.Equal(t, "keep-this-summary", contextText)
+}
+
 func TestSellerInactivityClosesWhenSectorRuleOnAndSkipsWhenOff(t *testing.T) {
 	ctx, rt, db, rp := testsuite.Get()
 	defer testsuite.Reset(testsuite.ResetAll)
@@ -482,6 +600,33 @@ func insertSellerContact(t *testing.T, db *sqlx.DB, name string) (*testdata.Cont
 	urn := urns.URN(fmt.Sprintf("whatsapp:55119%08d", sellerURNSeq.Add(1)))
 	urnID := testdata.InsertContactURN(db, testdata.Org1, contact, urn, 1000)
 	return contact, channel, urn, urnID
+}
+
+func setSellerTicketSpan(t *testing.T, db *sqlx.DB, id models.TicketID, openedAgo, closedAgo string) {
+	t.Helper()
+	db.MustExec(`
+		UPDATE tickets_ticket
+		SET opened_on = NOW() - $2::interval,
+		    closed_on = NOW() - $3::interval,
+		    config = COALESCE(config::jsonb, '{}'::jsonb) || '{"seller_attendance":"whatsapp_business_app"}'::jsonb
+		WHERE id = $1`, id, openedAgo, closedAgo)
+}
+
+func insertAgedSellerEcho(t *testing.T, db *sqlx.DB, channel *testdata.Channel, contact *testdata.Contact, urnID models.URNID, text, externalID, ago string) {
+	t.Helper()
+	// created_on is fixed on insert. temba_update_channelcount rejects updates to it.
+	require.NoError(t, db.Get(new(flows.MsgID), `
+		INSERT INTO msgs_msg(uuid, text, created_on, sent_on, direction, status, visibility, msg_count, error_count, next_attempt, contact_id, contact_urn_id, org_id, channel_id, high_priority, metadata, external_id)
+		VALUES($1, $2, NOW() - $3::interval, NOW() - $3::interval, 'O', 'S', 'V', 1, 0, NOW(), $4, $5, $6, $7, FALSE, '{"origin":"whatsapp_business_app"}', $8)
+		RETURNING id`, flows.MsgUUID(uuids.New()), text, ago, contact.ID, urnID, testdata.Org1.ID, channel.ID, externalID))
+}
+
+func insertAgedIncoming(t *testing.T, db *sqlx.DB, channel *testdata.Channel, contact *testdata.Contact, urnID models.URNID, text, ago string) {
+	t.Helper()
+	require.NoError(t, db.Get(new(flows.MsgID), `
+		INSERT INTO msgs_msg(uuid, text, created_on, direction, status, visibility, msg_count, error_count, next_attempt, contact_id, contact_urn_id, org_id, channel_id)
+		VALUES($1, $2, NOW() - $3::interval, 'I', 'H', 'V', 1, 0, NOW(), $4, $5, $6, $7)
+		RETURNING id`, flows.MsgUUID(uuids.New()), text, ago, contact.ID, urnID, testdata.Org1.ID, channel.ID))
 }
 
 func insertSellerEcho(t *testing.T, db *sqlx.DB, channel *testdata.Channel, contact *testdata.Contact, text, externalID string, attachments []utils.Attachment) flows.MsgID {
