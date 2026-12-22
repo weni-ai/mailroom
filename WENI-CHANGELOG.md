@@ -1,3 +1,8 @@
+1.109.0
+----------
+ * feat: consume ig_dm_handoff and route Instagram secondary actions to human attendance
+ * feat(seller): include pre-open seller echo messages in handover context
+
 1.108.0
 ----------
  * feat: consume seller_msg_event and handle WhatsApp Business app echoes
