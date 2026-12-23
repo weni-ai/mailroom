@@ -9,6 +9,7 @@ import (
 	"path"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/nyaruka/gocommon/dates"
 	"github.com/nyaruka/gocommon/httpx"
@@ -38,6 +39,8 @@ const (
 	statusOpen   = "open"
 	statusSolved = "solved"
 	statusClosed = "closed"
+
+	statusLookupTimeout = 5 * time.Second
 )
 
 func init() {
@@ -414,4 +417,54 @@ func (s *service) convertAttachments(attachments []utils.Attachment) ([]string, 
 
 func (s *service) SendHistory(ticket *models.Ticket, contactID models.ContactID, runs []*models.FlowRun, logHTTP flows.HTTPLogCallback) error {
 	return nil
+}
+
+func newLookupRedactor(tokens ...string) utils.Redactor {
+	nonEmpty := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if tok != "" {
+			nonEmpty = append(nonEmpty, tok)
+		}
+	}
+	if len(nonEmpty) == 0 {
+		return func(s string) string { return s }
+	}
+	return utils.NewRedactor(flows.RedactionMask, nonEmpty...)
+}
+
+// LookupTicketStatus fetches the current untranslated status of a single Zendesk ticket
+// using a short timeout and no retries so synchronous callbacks stay bounded.
+func (s *service) LookupTicketStatus(ticketID int64, logHTTP flows.HTTPLogCallback) (string, error) {
+	clientCopy := *s.restClient
+	if s.restClient.httpClient != nil {
+		httpClientCopy := *s.restClient.httpClient
+		httpClientCopy.Timeout = statusLookupTimeout
+		clientCopy.httpClient = &httpClientCopy
+	} else {
+		clientCopy.httpClient = &http.Client{Timeout: statusLookupTimeout}
+	}
+	clientCopy.httpRetries = nil
+
+	origToken := clientCopy.token
+	zdTickets, trace, err := clientCopy.ShowManyTickets([]int64{ticketID})
+	if trace != nil && logHTTP != nil {
+		redactor := newLookupRedactor(origToken, clientCopy.token)
+		logHTTP(flows.NewHTTPLog(trace, flows.HTTPStatusFromCode, redactor))
+	}
+	if err != nil {
+		if trace != nil && trace.Response != nil {
+			return "", errors.Wrapf(err, "zendesk status lookup failed with HTTP %d", trace.Response.StatusCode)
+		}
+		return "", errors.Wrap(err, "zendesk status lookup failed")
+	}
+
+	for _, t := range zdTickets {
+		if t != nil && t.ID == ticketID {
+			if t.Status == "" {
+				return "", errors.Errorf("zendesk ticket %d returned empty status", ticketID)
+			}
+			return t.Status, nil
+		}
+	}
+	return "", errors.Errorf("zendesk ticket %d not found in show_many response", ticketID)
 }

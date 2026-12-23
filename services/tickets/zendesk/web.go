@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi"
+	"github.com/go-chi/chi/middleware"
 	"github.com/nyaruka/goflow/assets"
 	"github.com/nyaruka/goflow/flows"
 	"github.com/nyaruka/goflow/utils"
@@ -72,7 +73,7 @@ func handleChannelback(ctx context.Context, rt *runtime.Runtime, r *http.Request
 	}
 
 	// lookup the ticket and ticketer
-	ticket, ticketer, _, err := tickets.FromTicketUUID(ctx, rt, flows.TicketUUID(request.ThreadID), typeZendesk)
+	ticket, ticketer, svc, err := tickets.FromTicketUUID(ctx, rt, flows.TicketUUID(request.ThreadID), typeZendesk)
 	if err != nil {
 		return err, http.StatusBadRequest, nil
 	}
@@ -82,16 +83,67 @@ func handleChannelback(ctx context.Context, rt *runtime.Runtime, r *http.Request
 		return errors.New("ticketer secret mismatch"), http.StatusUnauthorized, nil
 	}
 
-	// reopen ticket if necessary
+	// reopen ticket if necessary, only when Zendesk reports an active status
 	if ticket.Status() != models.TicketStatusOpen {
-		oa, err := models.GetOrgAssets(ctx, rt, ticket.OrgID())
-		if err != nil {
-			return err, http.StatusBadRequest, nil
+		var zdStatus string
+		var lookupErr error
+		var reopened bool
+		var reason string
+
+		zdID, parseErr := ParseNumericID(string(ticket.ExternalID()))
+		if parseErr != nil {
+			lookupErr = parseErr
+			reason = "status_unknown"
+		} else {
+			httpLogger := &models.HTTPLogger{}
+			zdSvc := svc.(*service)
+			zdStatus, lookupErr = zdSvc.LookupTicketStatus(zdID, httpLogger.Ticketer(ticketer))
+			if err := httpLogger.Insert(ctx, rt.DB); err != nil {
+				logrus.WithError(err).WithFields(logrus.Fields{
+					"org_id":      ticket.OrgID(),
+					"contact_id":  ticket.ContactID(),
+					"ticket_uuid": ticket.UUID(),
+					"external_id": ticket.ExternalID(),
+					"ticketer":    ticketer.UUID(),
+					"request_id":  middleware.GetReqID(ctx),
+				}).Error("error inserting zendesk status lookup http log")
+			}
+
+			switch {
+			case lookupErr != nil || zdStatus == "":
+				reason = "status_unknown"
+			case zendeskStatusIsClosed(zdStatus):
+				reason = "zendesk_finished"
+			default:
+				reason = "zendesk_active"
+				oa, err := models.GetOrgAssets(ctx, rt, ticket.OrgID())
+				if err != nil {
+					return err, http.StatusBadRequest, nil
+				}
+
+				err = tickets.Reopen(ctx, rt, oa, ticket, false, nil)
+				if err != nil {
+					return errors.Wrapf(err, "error reopening ticket: %s", ticket.UUID()), http.StatusInternalServerError, nil
+				}
+				reopened = true
+			}
 		}
 
-		err = tickets.Reopen(ctx, rt, oa, ticket, false, nil)
-		if err != nil {
-			return errors.Wrapf(err, "error reopening ticket: %s", ticket.UUID()), http.StatusInternalServerError, nil
+		logEntry := logrus.WithFields(logrus.Fields{
+			"org_id":         ticket.OrgID(),
+			"contact_id":     ticket.ContactID(),
+			"ticket_uuid":    ticket.UUID(),
+			"external_id":    ticket.ExternalID(),
+			"ticketer":       ticketer.UUID(),
+			"zendesk_status": zdStatus,
+			"reopened":       reopened,
+			"reason":         reason,
+			"request_id":     middleware.GetReqID(ctx),
+		})
+		if reason == "status_unknown" {
+			logEntry.WithError(lookupErr).Warn("zendesk channelback reopen decision")
+		} else {
+			logEntry.Info("zendesk channelback reopen decision")
 		}
 	}
 
@@ -301,6 +353,19 @@ func handleTicketerWebhook(ctx context.Context, rt *runtime.Runtime, r *http.Req
 	if request.Event == "status_changed" {
 		switch {
 		case zendeskStatusIsClosed(request.Status):
+			if zendeskStatusIsFinal(request.Status) && ticket.Status() == models.TicketStatusClosed {
+				logrus.WithFields(logrus.Fields{
+					"org_id":         ticket.OrgID(),
+					"contact_id":     ticket.ContactID(),
+					"ticket_uuid":    ticket.UUID(),
+					"external_id":    ticket.ExternalID(),
+					"ticketer":       ticketer.UUID(),
+					"zendesk_status": request.Status,
+					"request_id":     middleware.GetReqID(ctx),
+				}).Info("zendesk final close ignored for already closed ticket")
+				return map[string]string{"status": "handled"}, http.StatusOK, nil
+			}
+
 			err = tickets.Close(ctx, rt, oa, ticket, false, l, string(requestJSON))
 
 			if err == nil {

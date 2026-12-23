@@ -25,9 +25,21 @@ func hasClosedByMergeTag(tags string) bool {
 	return false
 }
 
-func zendeskStatusIsClosed(status string) bool {
+func zendeskStatusIsFinal(status string) bool {
 	switch strings.ToLower(status) {
-	case statusSolved, statusClosed, "resuelto", "cerrado", "resolvido":
+	case statusClosed, "cerrado", "fechado":
+		return true
+	default:
+		return false
+	}
+}
+
+func zendeskStatusIsClosed(status string) bool {
+	if zendeskStatusIsFinal(status) {
+		return true
+	}
+	switch strings.ToLower(status) {
+	case statusSolved, "resuelto", "resolvido":
 		return true
 	default:
 		return false
