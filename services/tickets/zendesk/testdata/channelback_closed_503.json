@@ -1,0 +1,39 @@
+[
+    {
+        "label": "channelback on closed ticket with single 503 keeps ticket closed and does not retry",
+        "method": "POST",
+        "path": "/mr/tickets/types/zendesk/channelback",
+        "body": "message=We%20can%20help&recipient_id=1234&thread_id=$cathy_ticket_uuid$&metadata=%7B%22ticketer%22%3A%224ee6d4f3-f92b-439b-9718-8da90c05490c%22%2C%22secret%22%3A%22sesame%22%7D",
+        "http_mocks": {
+            "https://nyaruka.zendesk.com/api/v2/tickets/show_many.json?ids=1234": [
+                {
+                    "status": 503,
+                    "body": "Service Unavailable"
+                }
+            ]
+        },
+        "status": 200,
+        "response": {
+            "external_id": "1",
+            "allow_channelback": true
+        },
+        "db_assertions": [
+            {
+                "query": "select count(*) from msgs_msg where direction = 'O' and text = 'We can help'",
+                "count": 1
+            },
+            {
+                "query": "select count(*) from tickets_ticket where uuid = '$cathy_ticket_uuid$' and status = 'C'",
+                "count": 1
+            },
+            {
+                "query": "select count(*) from tickets_ticketevent where event_type = 'R'",
+                "count": 0
+            },
+            {
+                "query": "select count(*) from request_logs_httplog",
+                "count": 1
+            }
+        ]
+    }
+]

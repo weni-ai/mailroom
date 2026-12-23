@@ -1,3 +1,7 @@
+1.109.1
+----------
+ * fix(zendesk): check Zendesk ticket status before reopening a closed Mailroom ticket on channelback (keeping the ticket closed when Zendesk reports solved/closed or status is unknown while still delivering the message), recognize `Fechado` in `status_changed` webhooks, and ignore final-close (`Closed`/`Cerrado`/`Fechado`) webhooks for already-closed tickets so `closed_on` and the ticket-closed (CSAT) flow are not repeated
+
 1.109.0
 ----------
  * feat: consume ig_dm_handoff and route Instagram secondary actions to human attendance
