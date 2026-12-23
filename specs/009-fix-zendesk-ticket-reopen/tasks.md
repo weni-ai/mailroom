@@ -63,13 +63,13 @@ description: "Task list for fixing Zendesk ticket reopen after close"
 
 **Goal**: Before reopening a closed Mailroom ticket on channelback, look up the Zendesk ticket status via `GET /api/v2/tickets/show_many.json?ids={id}` using a 5 s timeout and no retries; reopen only on active statuses (AC-3), keep closed on finished (AC-2) or unknown statuses (AC-4), always deliver the reply, persist the redacted HTTP trace, write one structured decision log (AC-5), and skip the lookup for open tickets (AC-7) or invalid secrets.
 
-**Independent Test**: Run `go test ./services/tickets/zendesk/ -p=1 -count=1` covering `service_test.go` (5 s deadline, no retry, shared client untouched, refreshed token redaction) and the channelback HTTP flow tests in `web_test.go` (AC-2, AC-3, AC-4, AC-5, AC-7, and 401 refusal path).
+**Independent Test**: Run `go test ./services/tickets/zendesk/ -p=1 -count=1` covering `lookup_test.go` (5 s deadline, no retry, shared client untouched, refreshed token redaction) and the channelback HTTP flow tests in `web_test.go` (AC-2, AC-3, AC-4, AC-5, AC-7, and 401 refusal path).
 
 ### Tests for User Story 2 ⚠️
 
 > **NOTE: Write these tests FIRST and confirm the `solved`/`closed` channelback test fails before implementation (proving bug 1).**
 
-- [X] T007 [P] [US2] Create `services/tickets/zendesk/service_test.go` with a custom `http.RoundTripper` test verifying: (a) the lookup request has a 5 s deadline, (b) the shared `http.Client` timeout and retry settings remain unchanged, (c) a 503 response is not retried, and (d) the post-call redactor redacts both the original OAuth token and a refreshed OAuth token while ignoring empty tokens
+- [X] T007 [P] [US2] Create `services/tickets/zendesk/lookup_test.go` with a custom `http.RoundTripper` test verifying: (a) the lookup request has a 5 s deadline, (b) the shared `http.Client` timeout and retry settings remain unchanged, (c) a 503 response is not retried, and (d) the post-call redactor redacts both the original OAuth token and a refreshed OAuth token while ignoring empty tokens
 - [X] T008 [P] [US2] Add channelback and `show_many.json` mock response fixtures (`solved`, `closed`, `open`, `pending`, missing ticket, 503 error) in `services/tickets/zendesk/testdata/`
 - [X] T009 [US2] Add channelback HTTP flow tests in `services/tickets/zendesk/web_test.go` verifying: (a) closed ticket + Zendesk `solved` / `closed` delivers message, keeps status `C`, no reopened event (AC-2), (b) closed ticket + Zendesk `open` / `pending` delivers message, sets status `O`, one reopened event (AC-3), (c) closed ticket + single mocked 503 (proving no retry), absent ticket, and empty/non-numeric `external_id` delivers message and keeps status `C` (AC-4), (d) `logrus` test hook asserts one decision log per closed-ticket channelback with `org_id`, `contact_id`, `ticket_uuid`, `external_id`, `ticketer`, `zendesk_status`, `reopened`, `reason` (`zendesk_active`, `zendesk_finished`, `status_unknown`), `request_id`, Info/Warn levels, and no message text (AC-5), (e) open ticket delivers message with zero rows in `request_logs_httplog` (AC-7), and (f) wrong secret on closed ticket returns `401 {"error": "ticketer secret mismatch"}` with zero rows in `request_logs_httplog`, no message, and ticket unchanged (depends on T008)
 
@@ -111,7 +111,7 @@ description: "Task list for fixing Zendesk ticket reopen after close"
 ### Parallel Opportunities
 
 - In **US1**: T002 (`status_test.go`) and T003 (`testdata/`) can run in parallel.
-- In **US2**: T007 (`service_test.go`) and T008 (`testdata/`) can run in parallel.
+- In **US2**: T007 (`lookup_test.go`) and T008 (`testdata/`) can run in parallel.
 - In **Polish**: T012 (`WENI-CHANGELOG.md`) can run in parallel with T013 (`gofmt`/`go vet`) once code changes finish.
 
 ---
@@ -120,7 +120,7 @@ description: "Task list for fixing Zendesk ticket reopen after close"
 
 ```bash
 # Launch independent test files for User Story 2 together:
-Task: "T007 [P] [US2] Create services/tickets/zendesk/service_test.go..."
+Task: "T007 [P] [US2] Create services/tickets/zendesk/lookup_test.go..."
 Task: "T008 [P] [US2] Add channelback and show_many.json mock response fixtures in services/tickets/zendesk/testdata/"
 ```
 

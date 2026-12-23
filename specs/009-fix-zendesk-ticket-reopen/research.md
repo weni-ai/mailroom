@@ -13,7 +13,7 @@ The spec settles the main approach and its rejected alternatives. This file cove
 - **Decision**: copy the `RESTClient` and its `http.Client`, set `Timeout` to a named 5 s constant on the copy, and set `httpRetries` to `nil`.
 - **Rationale**: `goflow.HTTP` returns a client shared by the whole process, so changing it in place would affect webhooks and other ticketers. `httpx` does not retry when the config is `nil`. The copied client keeps the same transport and connection pool.
 - **Token refresh**: the `oauth` field is a pointer, so the copy shares the rotated refresh token, and `OnRefresh` still saves the new tokens.
-- **Testing**: `httpx.MockRequestor` ignores the `http.Client`, so flow tests cannot prove the timeout. A test in `service_test.go` uses a custom `http.RoundTripper` to check the request deadline and that the original client is unchanged.
+- **Testing**: `httpx.MockRequestor` ignores the `http.Client`, so flow tests cannot prove the timeout. A test in `lookup_test.go` uses a custom `http.RoundTripper` to check the request deadline and that the original client is unchanged.
 - **Alternatives considered**: a context deadline would require changing every client method, since they take no context.
 
 ## R3. Redaction after a token refresh

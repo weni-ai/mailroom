@@ -77,13 +77,13 @@ services/tickets/zendesk/
 ├── service.go           # status lookup for one ticket
 ├── web.go               # channelback gate, decision log, final-close guard
 ├── status_test.go       # status terms
-├── service_test.go      # lookup timeout and token redaction
+├── lookup_test.go      # lookup timeout and token redaction
 ├── web_test.go          # HTTP flow tests
 └── testdata/            # new channelback and webhook cases
 WENI-CHANGELOG.md
 ```
 
-**Structure Decision**: Extend the existing Zendesk package. `service_test.go` is added to the files named in the spec because the `httpx` mocks bypass the HTTP client, so the timeout needs its own test (research R2).
+**Structure Decision**: Extend the existing Zendesk package. `lookup_test.go` is added to the files named in the spec because the `httpx` mocks bypass the HTTP client, so the timeout needs its own test (research R2).
 
 ## Complexity Tracking
 
