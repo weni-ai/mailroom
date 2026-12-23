@@ -1,0 +1,56 @@
+[
+    {
+        "label": "Resolvido closes an open ticket",
+        "method": "POST",
+        "path": "/mr/tickets/types/zendesk/webhook/4ee6d4f3-f92b-439b-9718-8da90c05490b",
+        "headers": {
+            "Authorization": "Basic emVuZGVzazpzZXNhbWU="
+        },
+        "body": {
+            "event": "status_changed",
+            "id": 1234,
+            "status": "Resolvido"
+        },
+        "status": 200,
+        "response": {
+            "status": "handled"
+        },
+        "db_assertions": [
+            {
+                "query": "select count(*) from tickets_ticket where status = 'C'",
+                "count": 1
+            },
+            {
+                "query": "select count(*) from tickets_ticketevent where event_type = 'C'",
+                "count": 1
+            }
+        ]
+    },
+    {
+        "label": "Closed after Resolvido does not create a second closed event",
+        "method": "POST",
+        "path": "/mr/tickets/types/zendesk/webhook/4ee6d4f3-f92b-439b-9718-8da90c05490b",
+        "headers": {
+            "Authorization": "Basic emVuZGVzazpzZXNhbWU="
+        },
+        "body": {
+            "event": "status_changed",
+            "id": 1234,
+            "status": "Closed"
+        },
+        "status": 200,
+        "response": {
+            "status": "handled"
+        },
+        "db_assertions": [
+            {
+                "query": "select count(*) from tickets_ticket where status = 'C'",
+                "count": 1
+            },
+            {
+                "query": "select count(*) from tickets_ticketevent where event_type = 'C'",
+                "count": 1
+            }
+        ]
+    }
+]
